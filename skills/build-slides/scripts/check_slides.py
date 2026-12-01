@@ -12,7 +12,7 @@ usage:
   check_slides.py jp     <URL か ID> [置き換え.json]     すべての文字を Noto Sans JP にし、置き換え（[["元の文", "訳した文"], …]）を入れる（keep で作った複製に使う）
 python3 check_slides.py --selftest で自己確認。
 認証は gapi.py（環境変数 GOOGLE_OAUTH_ACCESS_TOKEN か、gcloud の ADC のファイル）。401・403 なら desk-init の doctor.py で確かめる。"""
-import contextlib, glob, io, json, os, re, subprocess, sys, urllib.request
+import contextlib, glob, io, json, os, re, subprocess, sys, tempfile, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 sys.dont_write_bytecode = True  # scripts/ に __pycache__ を残さない
@@ -96,6 +96,8 @@ def cmd_check(src, *opts):
     pid = file_id(src)
     d = f"/tmp/slides_{pid[:8]}"
     os.makedirs(d, exist_ok=True)
+    for f in glob.glob(f"{d}/sheet*.webp"):  # 画像を取る途中で止まっても、前の一覧を今の結果と取り違えない
+        os.remove(f)
     shots = f"{d}/shots.json"  # p-NN.webp ごとの、取ったときのページの objectId
     try:
         prev = json.load(open(shots))
@@ -207,6 +209,22 @@ def _check(pid, d, shots, prev, asks, ex, ahead, opts):
     gapi.CLOCK.lap("box_pad")
     if pad:
         print(pad.stdout.rstrip() if pad.returncode == 0 else f"\n（box_pad.py が止まった: {pad.stderr.strip()[-300:]}）")
+    sheets = []
+    if "--all" in opts and not failed and ids:  # 全ページを取る回は、ページをまたいで見る回。一覧の画像も続けて書く（別のコマンドにすると、モデルの呼び出しが 1 回増える）
+        try:
+            with tempfile.TemporaryDirectory(dir=d, prefix=".sheets-") as staging:  # 全部できてから出力先に移し、作る途中の一覧を見せない
+                made = subprocess.run(["uv", "run", "-q", SHEET, f"{staging}/sheet.webp", *(f"{d}/p-{n:02d}.webp" for n in range(1, len(ids) + 1)), "--cols", "4", "--width", "400", "--per", "16"], capture_output=True, text=True)
+                if made.returncode == 0:
+                    for f in sorted(glob.glob(f"{staging}/sheet*.webp")):
+                        os.replace(f, os.path.join(d, os.path.basename(f)))
+                    sheets = sorted(glob.glob(f"{d}/sheet*.webp"))
+        finally:
+            if not sheets:  # 中断や、移す途中の失敗でも、一部だけの一覧を残さない
+                for f in glob.glob(f"{d}/sheet*.webp"):
+                    os.remove(f)
+        if made.returncode:
+            print(f"\n（一覧の画像を書けなかった: {made.stderr.strip()[-300:]}）")
+        gapi.CLOCK.lap("一覧")
     if why:
         shown = f"全ページ（{why}）"
     else:
@@ -215,7 +233,7 @@ def _check(pid, d, shots, prev, asks, ex, ahead, opts):
             shown += f"。ほかの {len(ids) - len(want) - len(failed)} 枚は前の画像" + (f"（うち {moved} 枚は番号が変わったので、右下のページ番号だけ古い）" if moved else "")
     if failed:
         shown += "。WebP にできず、この回の画像はない"
-    print(f"\nテキスト: {d}/deck.md\n画像: {d}/p-NN.webp。取ったのは {shown}: {', '.join(f'p{n}' for n in want) or 'なし'}" + (f"\n画像のないページ（WebP にできなかった）: {', '.join(f'p{n}' for n in failed)}" if failed else "") + f"\nJSON: {d}/deck.json\n変えたページ: {d}/changed.json")
+    print(f"\nテキスト: {d}/deck.md\n画像: {d}/p-NN.webp。取ったのは {shown}: {', '.join(f'p{n}' for n in want) or 'なし'}" + (f"\n画像のないページ（WebP にできなかった）: {', '.join(f'p{n}' for n in failed)}" if failed else "") + (f"\n一覧の画像: {'、'.join(sheets)}" if sheets else "") + f"\nJSON: {d}/deck.json\n変えたページ: {d}/changed.json")
     hits, pads = by_page((k, h) for k, hs in r.hits.items() for h in hs), by_page(re.findall(r"^\[(.+?)\] (.*)$", pad.stdout if pad else "", re.M))
     json.dump({"url": f"https://docs.google.com/presentation/d/{pid}/edit", "by": "check", "slides": len(ids), "lint_hard": hard, "deck_md": f"{d}/deck.md",
                "pages": [{"page": n, "objectId": ids[n - 1], "image": f"{d}/p-{n:02d}.webp" if n in want else None, "lint": hits.get(n, []), "box_pad": pads.get(n, [])} for n in sorted(want + failed)]},
@@ -363,11 +381,21 @@ def check_selftest():
     globals().update(request=lambda m, u, *a, **k: {"appProperties": {STAMP: "rev"}} if "/files/" in u else
                      {"title": "tmp", "slides": [{"objectId": o} for o in deck["ids"]]}, save_thumb=thumb, revision=lambda pid: "rev")
     nowebp = []  # 中身があれば、sheet.py --webp が失敗する（uv か Pillow がない）
+    nosheet = []  # 一覧の画像を一部書いてから止まる
 
     def run(cmd, **_):  # sheet.py --webp の代わりに、名前だけ変える（box_pad.py は何も出さない）
         if "--webp" in cmd and nowebp:  # 置き換えの途中で止まった形（1 枚目は WebP にして PNG を消した）
             os.replace(cmd[cmd.index("--webp") + 1], cmd[cmd.index("--webp") + 1][:-4] + ".webp")
             return subprocess.CompletedProcess(cmd, 1, "", "Pillow がない")
+        if "--per" in cmd:  # 一覧の画像（check --all）
+            out = cmd[4]
+            open(out.replace(".webp", "-1.webp") if len(deck["ids"]) > 16 else out, "w").write("sheet")
+            if nosheet == ["interrupt"]:
+                raise KeyboardInterrupt
+            if nosheet:
+                return subprocess.CompletedProcess(cmd, 1, "", "一覧を書けない")
+            if len(deck["ids"]) > 16:
+                open(out.replace(".webp", "-2.webp"), "w").write("sheet")
         for f in cmd[cmd.index("--webp") + 1:] if "--webp" in cmd else []:
             os.replace(f, f[:-4] + ".webp")
         return subprocess.CompletedProcess(cmd, 0, "", "")
@@ -387,11 +415,13 @@ def check_selftest():
             deck["ids"] = ["a", "b", "c"]
             cmd_check(pid)
             deck["ids"], fail = ["c", "x", "a"], {"x"}  # 並べ替えて 1 枚足し、その画像を取るところで止まる
+            open(f"{d}/sheet.webp", "w").write("old")
             try:
                 cmd_check(pid)
                 raise AssertionError("止まらなかった")
             except gapi.ApiError:
                 pass
+            assert not glob.glob(f"{d}/sheet*.webp")
             fail.clear()
             cmd_check(pid)
             assert json.load(open(f"{d}/changed.json"))["pages"][0]["page"] == 2 and [page(n) for n in (1, 2, 3)] == ["c", "x", "a"]
@@ -411,6 +441,18 @@ def check_selftest():
             files = lambda: sorted(f for f in os.listdir(d) if f.startswith("p-"))
             globals().update(revision=lambda pid: "rev", request=stamped)
             cmd_check(pid, "--all")
+            assert open(f"{d}/sheet.webp").read() == "sheet"  # --all は一覧の画像も書く
+            open(f"{d}/sheet-2.webp", "w").write("old")
+            nowebp.append(1)
+            cmd_check(pid, "--all")
+            assert not glob.glob(f"{d}/sheet*.webp") and not files()  # WebP 化が止まっても前の一覧を残さない
+            nowebp.clear()
+            nosheet.append(1)
+            cmd_check(pid, "--all")
+            assert not glob.glob(f"{d}/sheet*.webp")  # 途中まで書いた一覧も残さない
+            nosheet.clear()
+            cmd_check(pid, "--all")
+            assert open(f"{d}/sheet.webp").read() == "sheet"
             nowebp.append(1)  # WebP にできなければ止まらず、この回のページは画像なし。--pages で残っていた古い画像も消す
             cmd_check(pid, "--pages", "2")
             assert [(x["page"], x["image"]) for x in json.load(open(f"{d}/changed.json"))["pages"]] == [(2, None)] and files() == ["p-01.webp"]
@@ -418,6 +460,32 @@ def check_selftest():
             nowebp.clear()
             cmd_check(pid)
             assert [x["page"] for x in json.load(open(f"{d}/changed.json"))["pages"]] == [2] and files() == ["p-01.webp", "p-02.webp"]
+            deck["ids"] = [f"s{n}" for n in range(17)]
+            nosheet.append("interrupt")
+            try:
+                cmd_check(pid, "--all")
+                raise AssertionError("中断しなかった")
+            except KeyboardInterrupt:
+                pass
+            assert not glob.glob(f"{d}/sheet*.webp")  # 1 枚目を書いて中断しても、途中の一覧は出力先にない
+            nosheet.clear()
+            replace = os.replace
+            def interrupted_publish(src, dst):
+                if os.path.basename(src) == "sheet-2.webp" and os.path.dirname(dst) == d:
+                    raise KeyboardInterrupt
+                return replace(src, dst)
+            try:
+                os.replace = interrupted_publish
+                try:
+                    cmd_check(pid, "--all")
+                    raise AssertionError("公開の途中で中断しなかった")
+                except KeyboardInterrupt:
+                    pass
+                assert not glob.glob(f"{d}/sheet*.webp")
+            finally:
+                os.replace = replace
+            cmd_check(pid, "--all")
+            assert sorted(os.path.basename(f) for f in glob.glob(f"{d}/sheet*.webp")) == ["sheet-1.webp", "sheet-2.webp"]
     finally:
         globals().update(real[0])
         lint.lint_slides, subprocess.run = real[1], real[2]

@@ -11,7 +11,7 @@ Open at step 5 of a round when you consider giving the fixes to children ("Fix" 
 
 ## Prompt
 
-[deck-review-015] The prompt that gives the rows the parent marked 「直す」 to the children that own pages, between rounds of `/deck-review` (deck-review-011 above). Slides only (the parent fixes documents). Fill in the `<>` once per owner and ask them at the same time. Use a different child from the review child (do not have review children fix; they do not know what was agreed while building, so they conflict with claims, numbers, order, and corrections).
+[deck-review-015] The prompt that gives the rows the parent marked 「直す」 to the children that own pages, between rounds of `/deck-review` (deck-review-011 above). Slides only (the parent fixes documents). Ask all owners at the same time. Pass it by path, not as text (deck-agents-014 in `deck-workflow` → child agents): the values every child shares go in `<material folder>/agents/brief.md`, and the child's own prompt names this file, `brief.md`, and what differs for that child. `<findings file>` is `<material folder>/agents/fix_<round>_<owner>.md`. Use a different child from the review child (do not have review children fix; they do not know what was agreed while building, so they conflict with claims, numbers, order, and corrections).
 
 - `<your rows>` are the rows of the step 4 table rewritten as `p<ページ> | <ページのファイル> | <何が起きているか> | <直し方>`. The parent decides and writes the fix (also when adding a cross-page fix to a child's rows, write the fix the parent decided).
 - Assign owners by page file (`build/p<number>.json`; slides-pages-031 in `build-slides` → writing pages). The child edits its files in place. For pages.py decks, ask with the prompt in "When the deck uses pages.py" below.
@@ -36,7 +36,7 @@ You fix slides. Fix only the rows under "Your rows", editing your page files (<y
 - After writing, run `build_slides.py lint <your file>` (`build-slides`; the command is in its SKILL.md) in <build> for each file, and confirm that it does not stop on a JSON error and that `要修正` is 0 (this lints locally without building; errors and findings come out with their location).
 
 ## How to reply
-In your reply, write one line each in the following form. Write nothing else.
+Write one line each in the following form to <findings file>, and nothing else. In your reply, write only the counts of fixed rows and returned rows, and that path.
 直した: p<ページ> | <ファイル> | <直したこと>
 返す: p<ページ> | <ファイル> | <行> | <返す理由>（なければ「返す: なし」）
 ```

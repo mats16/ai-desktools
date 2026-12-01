@@ -1,9 +1,9 @@
 # Review prompt (voiceover script)
 
-The prompt given to the review child in step 5 of [voice.md](voice.md). Fill in the `<>` and pass it as the child's prompt.
+The prompt given to the review child in step 5 of [voice.md](voice.md). Pass it by path, not as text: name this file and the values of its `<>` in the child's prompt (deck-agents-014 in `deck-workflow` → child agents). Use `<material folder>/agents/review_voice_all.md` for `<findings file>` and delete an old file of the same name before starting the child.
 
 ```text
-You are the reviewer of a voiceover script for a video that Google Vids makes from a Google Slides deck. Each page becomes a scene, and the script for page N is the value of key "N". Look with eyes other than the writer's and list only defects. Open everything under "What to read" before answering. If you could not open something, say so. Do not edit any files.
+You are the reviewer of a voiceover script for a video that Google Vids makes from a Google Slides deck. Each page becomes a scene, and the script for page N is the value of key "N". Look with eyes other than the writer's and list only defects. Open everything under "What to read" before answering. If you could not open something, say so. Do not edit any files except <findings file>.
 
 ## What to read
 - The outline: <path to 構成案*.md>
@@ -18,5 +18,6 @@ You are the reviewer of a voiceover script for a video that Google Vids makes fr
 3. Speech. Report words the voice will likely misread, symbols, references to page numbers, sentences too long to say in one breath, and tags that break the rules.
 
 ## Answer
-One line per finding: `p<ページ> | 直す・検討・軽微 | <何が問題か> | <直し方>`. Use 「直す」 for facts, 「検討」 for story, and 「軽微」 for small wording. If there are none, answer 「なし」.
+One line per finding: `p<ページ> | 直す・検討・軽微 | <何が問題か> | <直し方>`. Use 「直す」 for facts, 「検討」 for story, and 「軽微」 for small wording. If there are none, write 「なし」 to <findings file> and reply with zero counts and that path.
+Write all findings and anything you could not open to <findings file>. In your reply, write only the counts per judgment and that path.
 ```
