@@ -18,6 +18,6 @@ You are the reviewer of a voiceover script for a video that Google Vids makes fr
 3. Speech. Report words the voice will likely misread, symbols, references to page numbers, sentences too long to say in one breath, and tags that break the rules.
 
 ## Answer
-One line per finding: `p<ページ> | 直す・検討・軽微 | <何が問題か> | <直し方>`. Use 「直す」 for facts, 「検討」 for story, and 「軽微」 for small wording. If there are none, answer 「なし」.
+One line per finding: `p<ページ> | 直す・検討・軽微 | <何が問題か> | <直し方>`. Use 「直す」 for facts, 「検討」 for story, and 「軽微」 for small wording. If there are none, write 「なし」 to <findings file> and reply with zero counts and that path.
 Write all findings and anything you could not open to <findings file>. In your reply, write only the counts per judgment and that path.
 ```
