@@ -96,6 +96,8 @@ def cmd_check(src, *opts):
     pid = file_id(src)
     d = f"/tmp/slides_{pid[:8]}"
     os.makedirs(d, exist_ok=True)
+    for f in glob.glob(f"{d}/sheet*.webp"):  # 画像を取る途中で止まっても、前の一覧を今の結果と取り違えない
+        os.remove(f)
     shots = f"{d}/shots.json"  # p-NN.webp ごとの、取ったときのページの objectId
     try:
         prev = json.load(open(shots))
@@ -209,11 +211,11 @@ def _check(pid, d, shots, prev, asks, ex, ahead, opts):
         print(pad.stdout.rstrip() if pad.returncode == 0 else f"\n（box_pad.py が止まった: {pad.stderr.strip()[-300:]}）")
     sheets = []
     if "--all" in opts and not failed and ids:  # 全ページを取る回は、ページをまたいで見る回。一覧の画像も続けて書く（別のコマンドにすると、モデルの呼び出しが 1 回増える）
-        for f in glob.glob(f"{d}/sheet*.webp"):  # ページが減ったときに、前の sheet-2.webp を残さない
-            os.remove(f)
         made = subprocess.run(["uv", "run", "-q", SHEET, f"{d}/sheet.webp", *(f"{d}/p-{n:02d}.webp" for n in range(1, len(ids) + 1)), "--cols", "4", "--width", "400", "--per", "16"], capture_output=True, text=True)
         sheets = sorted(glob.glob(f"{d}/sheet*.webp")) if made.returncode == 0 else []
         if made.returncode:
+            for f in glob.glob(f"{d}/sheet*.webp"):  # 複数枚の途中で止まった一覧も渡さない
+                os.remove(f)
             print(f"\n（一覧の画像を書けなかった: {made.stderr.strip()[-300:]}）")
         gapi.CLOCK.lap("一覧")
     if why:
@@ -372,6 +374,7 @@ def check_selftest():
     globals().update(request=lambda m, u, *a, **k: {"appProperties": {STAMP: "rev"}} if "/files/" in u else
                      {"title": "tmp", "slides": [{"objectId": o} for o in deck["ids"]]}, save_thumb=thumb, revision=lambda pid: "rev")
     nowebp = []  # 中身があれば、sheet.py --webp が失敗する（uv か Pillow がない）
+    nosheet = []  # 一覧の画像を一部書いてから止まる
 
     def run(cmd, **_):  # sheet.py --webp の代わりに、名前だけ変える（box_pad.py は何も出さない）
         if "--webp" in cmd and nowebp:  # 置き換えの途中で止まった形（1 枚目は WebP にして PNG を消した）
@@ -379,6 +382,8 @@ def check_selftest():
             return subprocess.CompletedProcess(cmd, 1, "", "Pillow がない")
         if "--per" in cmd:  # 一覧の画像（check --all）
             open(cmd[4], "w").write("sheet")
+            if nosheet:
+                return subprocess.CompletedProcess(cmd, 1, "", "一覧を書けない")
         for f in cmd[cmd.index("--webp") + 1:] if "--webp" in cmd else []:
             os.replace(f, f[:-4] + ".webp")
         return subprocess.CompletedProcess(cmd, 0, "", "")
@@ -398,11 +403,13 @@ def check_selftest():
             deck["ids"] = ["a", "b", "c"]
             cmd_check(pid)
             deck["ids"], fail = ["c", "x", "a"], {"x"}  # 並べ替えて 1 枚足し、その画像を取るところで止まる
+            open(f"{d}/sheet.webp", "w").write("old")
             try:
                 cmd_check(pid)
                 raise AssertionError("止まらなかった")
             except gapi.ApiError:
                 pass
+            assert not glob.glob(f"{d}/sheet*.webp")
             fail.clear()
             cmd_check(pid)
             assert json.load(open(f"{d}/changed.json"))["pages"][0]["page"] == 2 and [page(n) for n in (1, 2, 3)] == ["c", "x", "a"]
@@ -423,6 +430,17 @@ def check_selftest():
             globals().update(revision=lambda pid: "rev", request=stamped)
             cmd_check(pid, "--all")
             assert open(f"{d}/sheet.webp").read() == "sheet"  # --all は一覧の画像も書く
+            open(f"{d}/sheet-2.webp", "w").write("old")
+            nowebp.append(1)
+            cmd_check(pid, "--all")
+            assert not glob.glob(f"{d}/sheet*.webp") and not files()  # WebP 化が止まっても前の一覧を残さない
+            nowebp.clear()
+            nosheet.append(1)
+            cmd_check(pid, "--all")
+            assert not glob.glob(f"{d}/sheet*.webp")  # 途中まで書いた一覧も残さない
+            nosheet.clear()
+            cmd_check(pid, "--all")
+            assert open(f"{d}/sheet.webp").read() == "sheet"
             nowebp.append(1)  # WebP にできなければ止まらず、この回のページは画像なし。--pages で残っていた古い画像も消す
             cmd_check(pid, "--pages", "2")
             assert [(x["page"], x["image"]) for x in json.load(open(f"{d}/changed.json"))["pages"]] == [(2, None)] and files() == ["p-01.webp"]
