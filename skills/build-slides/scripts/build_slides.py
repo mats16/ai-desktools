@@ -6532,6 +6532,8 @@ def selftest_spec():
     assert any("目盛りの数字が重なる" in w for w in d.warnings) and [b["fill"] for b in els if b.get("title") == BAR_MARK] == [RED, NAVY]  # 折れ線があるときは紺のまま
     _, e2 = run(spec(max=100, ticks=True))  # 横の棒: 下に 1 行。棒の位置は変わらず、目盛りの数は軸の上の位置の中央
     b2, ax, t2 = [e for e in e2 if e.get("title") == BAR_MARK], next(e for e in e2 if e["loc"].endswith(".axis")), [e for e in e2 if ".ticks[" in e["loc"]]
+    vl = [e for e in e2 if e.get("x1") is not None and abs(e["x1"] - e["x2"]) < 1e-3]  # 縦の線は 0 の基準線だけ（目盛りの位置に補助線を引かない）
+    assert [e["loc"] for e in vl] == [ax["loc"][:-len("axis")] + "base"] and abs(vl[0]["x1"] - b2[0]["x"]) < 1e-3 and abs(vl[0]["x2"] - ax["x1"]) < 1e-3 and abs(vl[0]["y2"] - ax["y1"]) < 1e-3
     assert abs(b2[0]["y"] - b0[0]["y"]) < 1e-3 and len(t2) == 6 and abs(t2[5]["x"] + t2[5]["w"] / 2 - ax["x2"]) < 1e-3 and abs(t2[0]["x"] + t2[0]["w"] / 2 - b2[0]["x"]) < 1e-3
     (_, v0), (_, v1) = (run({"type": "slide", "body": [{"type": "bars", "items": [["a", 50], ["b", 100]], **k}]}) for k in ({}, {"ticks": True}))  # 縦の棒: 左に列。高さは変わらない
     vb0, vb1, vt = [e for e in v0 if e.get("title") == BAR_MARK], [e for e in v1 if e.get("title") == BAR_MARK], [e for e in v1 if ".ticks[" in e["loc"]]
