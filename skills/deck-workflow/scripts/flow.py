@@ -292,13 +292,16 @@ def facts(folder, ws):
         src = read(folder / "references.md")
         return ["references.md がない" if src is None else f"references.md の出典 {len(refs.sources(src)[1])} 件"]
 
+    def sources_file(n, text):  # 子の結果は <資料>/agents/ に置く（deck-agents-014）。2026-12-01 より前の資料は、/tmp のパスを構成案に書いていた
+        return "結果がある" if (folder / "agents" / f"sources_{n}.md").exists() else "構成案に前の置き場所がある" if f"sources_{name}_{n}" in text else "結果がない"
+
     def plan():
         o, text = outline()
         items = [f"構成案: {o.name}" if o else "構成案*.md がない"]
         if o:
             found = (("使う決まり", r"使う決まり"), ("テーマ:", r"テーマ\s*[:：]"), ("言語:", r"言語\s*[:：]"))
             items.append("・".join(f"「{k}」{'あり' if re.search(p, text) else 'なし'}" for k, p in found))
-            items.append(f"出典の照合の 1 回目（sources_{name}_1）を構成案に{'書いた' if f'sources_{name}_1' in text else '書いていない'}")
+            items.append(f"出典の照合の 1 回目（agents/sources_1.md）: {sources_file(1, text)}")
         rows, errs = table()
         return items + [f"出典の表 {len(rows)} 行・refs.py check の形の誤り {errs} 件"]
 
@@ -335,7 +338,7 @@ def facts(folder, ws):
         got = ledger_facts()
         items = [no_ledger] if got is None else [f"台帳に取り込んだレビュー {len(got[0])} 行" + (
             f"・最後 {t:%Y-%m-%d %H:%M:%S}Z" if (t := max((x for r in got[0] if (x := when(r.get("ts")))), default=None)) else "")]
-        return items + [f"出典の照合の 2 回目（sources_{name}_2）を構成案に{'書いた' if f'sources_{name}_2' in outline()[1] else '書いていない'}"]
+        return items + [f"出典の照合の 2 回目（agents/sources_2.md）: {sources_file(2, outline()[1])}"]
 
     def deliver():
         kinds = {}
@@ -502,7 +505,7 @@ def selftest():
                                        "| F3 | x | 数字 | S1 |  |\n")
             (f / "社内メモ_deck.md").write_text("https://docs.google.com/document/d/memo_1/edit\nhttps://docs.google.com/presentation/d/reused_1/edit\n")
             s = got()
-            assert "「使う決まり」あり・「テーマ:」あり・「言語:」なし" in s["5"] and "1 回目（sources_deck_202611_1）を構成案に書いた" in s["5"] and "出典の表 3 行" in s["5"]
+            assert "「使う決まり」あり・「テーマ:」あり・「言語:」なし" in s["5"] and "1 回目（agents/sources_1.md）: 構成案に前の置き場所がある" in s["5"] and "出典の表 3 行" in s["5"]
             assert "「3. 書き方の取り決め」の節: 空でない行 6" in s["6"]  # 番号の付いた見出しも、下の深さの節も、囲みの中の行も節の中（中身が決まりか下書きかは見ない）
             assert "スライド docs.google.com/presentation/d/built_1（構成案.md・デッキで共通）" in s["8"]  # #タグ と囲みの中の # は見出しでない
             assert "reused_1（構成案.md・流用元、社内メモ_deck.md）" in s["8"] and s["8"].count("reused_1") == 1  # 同じ URL は 1 つにまとめる

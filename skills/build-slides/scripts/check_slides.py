@@ -207,6 +207,15 @@ def _check(pid, d, shots, prev, asks, ex, ahead, opts):
     gapi.CLOCK.lap("box_pad")
     if pad:
         print(pad.stdout.rstrip() if pad.returncode == 0 else f"\n（box_pad.py が止まった: {pad.stderr.strip()[-300:]}）")
+    sheets = []
+    if "--all" in opts and not failed and ids:  # 全ページを取る回は、ページをまたいで見る回。一覧の画像も続けて書く（別のコマンドにすると、モデルの呼び出しが 1 回増える）
+        for f in glob.glob(f"{d}/sheet*.webp"):  # ページが減ったときに、前の sheet-2.webp を残さない
+            os.remove(f)
+        made = subprocess.run(["uv", "run", "-q", SHEET, f"{d}/sheet.webp", *(f"{d}/p-{n:02d}.webp" for n in range(1, len(ids) + 1)), "--cols", "4", "--width", "400", "--per", "16"], capture_output=True, text=True)
+        sheets = sorted(glob.glob(f"{d}/sheet*.webp")) if made.returncode == 0 else []
+        if made.returncode:
+            print(f"\n（一覧の画像を書けなかった: {made.stderr.strip()[-300:]}）")
+        gapi.CLOCK.lap("一覧")
     if why:
         shown = f"全ページ（{why}）"
     else:
@@ -215,7 +224,7 @@ def _check(pid, d, shots, prev, asks, ex, ahead, opts):
             shown += f"。ほかの {len(ids) - len(want) - len(failed)} 枚は前の画像" + (f"（うち {moved} 枚は番号が変わったので、右下のページ番号だけ古い）" if moved else "")
     if failed:
         shown += "。WebP にできず、この回の画像はない"
-    print(f"\nテキスト: {d}/deck.md\n画像: {d}/p-NN.webp。取ったのは {shown}: {', '.join(f'p{n}' for n in want) or 'なし'}" + (f"\n画像のないページ（WebP にできなかった）: {', '.join(f'p{n}' for n in failed)}" if failed else "") + f"\nJSON: {d}/deck.json\n変えたページ: {d}/changed.json")
+    print(f"\nテキスト: {d}/deck.md\n画像: {d}/p-NN.webp。取ったのは {shown}: {', '.join(f'p{n}' for n in want) or 'なし'}" + (f"\n画像のないページ（WebP にできなかった）: {', '.join(f'p{n}' for n in failed)}" if failed else "") + (f"\n一覧の画像: {'、'.join(sheets)}" if sheets else "") + f"\nJSON: {d}/deck.json\n変えたページ: {d}/changed.json")
     hits, pads = by_page((k, h) for k, hs in r.hits.items() for h in hs), by_page(re.findall(r"^\[(.+?)\] (.*)$", pad.stdout if pad else "", re.M))
     json.dump({"url": f"https://docs.google.com/presentation/d/{pid}/edit", "by": "check", "slides": len(ids), "lint_hard": hard, "deck_md": f"{d}/deck.md",
                "pages": [{"page": n, "objectId": ids[n - 1], "image": f"{d}/p-{n:02d}.webp" if n in want else None, "lint": hits.get(n, []), "box_pad": pads.get(n, [])} for n in sorted(want + failed)]},
@@ -368,6 +377,8 @@ def check_selftest():
         if "--webp" in cmd and nowebp:  # 置き換えの途中で止まった形（1 枚目は WebP にして PNG を消した）
             os.replace(cmd[cmd.index("--webp") + 1], cmd[cmd.index("--webp") + 1][:-4] + ".webp")
             return subprocess.CompletedProcess(cmd, 1, "", "Pillow がない")
+        if "--per" in cmd:  # 一覧の画像（check --all）
+            open(cmd[4], "w").write("sheet")
         for f in cmd[cmd.index("--webp") + 1:] if "--webp" in cmd else []:
             os.replace(f, f[:-4] + ".webp")
         return subprocess.CompletedProcess(cmd, 0, "", "")
@@ -411,6 +422,7 @@ def check_selftest():
             files = lambda: sorted(f for f in os.listdir(d) if f.startswith("p-"))
             globals().update(revision=lambda pid: "rev", request=stamped)
             cmd_check(pid, "--all")
+            assert open(f"{d}/sheet.webp").read() == "sheet"  # --all は一覧の画像も書く
             nowebp.append(1)  # WebP にできなければ止まらず、この回のページは画像なし。--pages で残っていた古い画像も消す
             cmd_check(pid, "--pages", "2")
             assert [(x["page"], x["image"]) for x in json.load(open(f"{d}/changed.json"))["pages"]] == [(2, None)] and files() == ["p-01.webp"]

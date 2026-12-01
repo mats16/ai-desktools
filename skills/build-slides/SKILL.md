@@ -43,7 +43,7 @@ Run commands from the material's `build/` folder, using the resolved script path
 | Check Japanese | `python3 scripts/build_slides.py wording` checks local page text before building; see [lint.md](lint.md) |
 | Create the Google Slides file | `python3 scripts/build_slides.py new <Drive folder URL> <YYYYMMDD_name> [--theme <theme>]` makes the first build. Choose a theme from `build_slides.py themes`; tell the user the printed URL (deck-drive-003 in `deck-workflow`) |
 | Inspect and publish changes | `python3 scripts/build_slides.py plan <URL>` shows planned changes without writing. `python3 scripts/build_slides.py build <URL>` rebuilds changed pages at checkpoints, keeping the URL; it stops on UI edits |
-| Inspect Google's rendering | `python3 scripts/check_slides.py check <URL>` takes changed-page images and runs checks; `--all` takes every page, `--talk` checks a talk. Open the images |
+| Inspect Google's rendering | `python3 scripts/check_slides.py check <URL>` takes changed-page images and runs checks; `--all` takes every page and writes the contact sheet (`sheet.webp`, or `sheet-1.webp` … above 16 pages), `--talk` checks a talk. Open the images |
 | Confirm saved text | `python3 scripts/check_slides.py wording <URL>` after the last build and check confirms that the saved deck holds the checked text |
 
 ### Common JSON edits
