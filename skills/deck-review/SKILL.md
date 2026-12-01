@@ -31,7 +31,7 @@ Paths are relative to this skill's folder; [fix.md](fix.md) writes this `scripts
 | Task | Command and result |
 |---|---|
 | Images of all pages | Slides: `check_slides.py check <URL> --all [--talk]` (`build-slides`), the checkpoint for cross-page review. Documents: `docs.py check <URL>` (`build-docs`) |
-| Contact sheet | `uv run -q scripts/sheet.py $D/sheet.webp $(ls $D/p-* \| sort -V) --cols 4 --width 400 --per 16` writes 16 pages per sheet (`sheet-1.webp` …; `sheet.webp` if 16 pages or fewer) |
+| Contact sheet | `check_slides.py check <URL> --all` (`build-slides`) already writes it to `$D`. To make one yourself (other pages, a document): `uv run -q scripts/sheet.py $D/sheet.webp $(ls $D/p-* \| sort -V) --cols 4 --width 400 --per 16` writes 16 pages per sheet (`sheet-1.webp` …; `sheet.webp` if 16 pages or fewer) |
 | Meaning risks of a round's fixes | `python3 scripts/yomiyasu/scripts/yomiyasu_diff.py --no-words --json $D/before.md $D/deck.md` (deck-review-018 in [fix.md](fix.md)) |
 | Results into the rule ledger | `ledger.py review --deck <material folder> --table $D/review.md` (`desk-feedback`), step 7 |
 

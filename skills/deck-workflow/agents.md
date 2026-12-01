@@ -4,7 +4,24 @@ Open before you start any child agent (plan review, source check, three-page rev
 
 ## Start a child
 
-- [deck-agents-008] **Use an independent context.** Do not pass the conversation history from building; start a new child without the history (do not fork the full history) and give it only the per-format prompt and the paths of the material. Have it read the intent from the outline's 「資料の種類・聞き手・聞き手の問い・読んだあと聞き手ができること」. Leave the model and the reasoning effort to the environment's defaults, and do not pick a lighter model for a child yourself. Start a child that can write files (not a read-only one), because review children write their findings to a file. If a review is shallow, check the images it opened and its grounds, and ask a new child again.
+- [deck-agents-008] **Use an independent context.** Do not pass the conversation history from building; start a new child without the history (do not fork the full history) and give it only the per-format prompt and the paths of the material. Have it read the intent from the outline's 「資料の種類・聞き手・聞き手の問い・読んだあと聞き手ができること」. Pass the child the model you run on, by the name the environment lists, because some environments start a child with no model named on a lighter one (a managed hook put the reviews on a small model; 2026-12-01), and do not pick a lighter model for a child yourself. Where the tool takes a reasoning effort, a low one suits the children that look things up and compare (the source check, the outline review): they return in under a minute instead of 2–3, and the outline review is what page writing waits for. Give the child that reviews the built material your own effort, because at a low effort it listed about as many defects on ordinary decks but 10 of 29 on a weak one (12 reviews of 6 decks, 2026-12-01). If the tool refuses the model or the effort, pass the nearest listed value rather than dropping it. Start a child that can write files (not a read-only one), because review children write their findings to a file. If a review is shallow, check the images it opened and its grounds, and ask a new child again.
+- [deck-agents-014] **Pass the request by path.** A request file (`prompt_*.md`) holds the request in its `text` block, and the lines above the block say what to change for which child. Do not copy the block into the child's prompt, because the same text then leaves you 5 or more times per material (about 17,000 characters of a parent's output on 12-page decks; 2026-12-01). Instead:
+  1. Once per material, write the values of the `<…>` that every child shares to `<material folder>/agents/brief.md`, one `<name>: value` per line: the skill folders, the outline, the paths of the workspace rules, the material type and the audience, and after the first build the text, the image folder, and the contact sheet. Update the line when a value changes.
+  2. Ask each child in a few lines: the request file ("open it whole; your request is its text block, with the changes for <which child> written above the block"), `brief.md` for the values of the `<…>`, and only what differs for this child (the round, the pass, its pages, the findings file, 「直したこと」).
+
+  3. Have each child write its result to its own file in the same folder and reply with only the counts and the path, because children running at the same time must not write the same file, and a summary can keep only the beginning of a long reply:
+
+     | File in `<material folder>/agents/` | Written by |
+     |---|---|
+     | `brief.md` | You: the values every child shares |
+     | `plan_<n>.md` | The plan review (`n` is 1, then 2 for `構成案_v2.md`, …) |
+     | `sources_<pass>.md` | The source check, pass 1 or 2 (a child that takes over 「見ていない」: `sources_<pass>_<n>.md`, from 2) |
+     | `review_<round>_<owner>.md` | A review of the built material (`owner` is `all`, or the pages such as `p05-p08`; outside a round, `review_<what is reviewed>_<owner>.md`, such as `review_rep3_all.md`) |
+     | `fix_<round>_<owner>.md` | A child that fixes pages |
+
+     Delete an old file of the same name before starting the child, so that you never read an earlier request's result. The folder holds working files; delete it in step 11 once no child is running.
+
+  Write every path absolute, because the child has no conversation and starts in another folder.
 - In an environment where you cannot launch a child without the conversation history, do not silently switch to a full-history fork; report the constraint. When delivering, report how you launched the child.
 
 ## Ask and wait
