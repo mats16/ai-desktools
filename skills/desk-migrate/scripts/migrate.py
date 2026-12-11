@@ -571,8 +571,18 @@ def move_ledgers(ws):
             out.append(f"要判断: {rel} に references.json がもうあるので、references.md と「出典の表」を移していない。中身を references.json に寄せてから、references.md を消し「出典の表」の中身を消す")
             continue
         try:
-            d, notes = ledger_json(f, today)
             sec = refs_md.fact_section(f)
+            supplements = set()
+            if sec:
+                for name in re.findall(r"`([^`]+\.md)`", "\n".join(sec[1][sec[2]:sec[3]])):
+                    for p in (f / name, f / "build" / name):
+                        if p.is_file() and p.resolve().is_relative_to(f.resolve()):
+                            supplements.add(p.relative_to(f).as_posix())
+                            break
+            if supplements:
+                out.append(f"要判断: {rel} の出典の表は補足の Markdown（{', '.join(sorted(supplements))}）も参照する。数字と根拠を references.json の facts に手で移すまで、台帳と構成案を変えていない")
+                continue
+            d, notes = ledger_json(f, today)
         except UnicodeDecodeError as e:
             out.append(f"要判断: {rel} の references.md か構成案が UTF-8 で読めないので、移していない（{e}）")
             continue
@@ -2089,6 +2099,23 @@ def selftest_ledgers():
         v = json.loads((ws / "Internal/v/references.json").read_text())["references"]
         assert set(v) == {"S1", "S1-2"} and "updatedAt" not in v["S1"] and any("S1-2 にした" in x for x in o), o  # 重なる ID は名前を替えて残す。ない日付は書かない
         assert ledger_errors({"references": {"S 1": {"title": ""}}, "facts": {"F1": {"basis": {"refs": ["S9"]}}}}) == ["ID「S 1」", "S 1 の title", "F1 の basis.refs S9"]
+        for name, in_ledger, with_table in (("supplement", False, True), ("only-supplement", False, False), ("ledger-supplement", True, True)):
+            folder = ws / "Internal" / name
+            folder.mkdir()
+            (folder / "build").mkdir()
+            (folder / "build/README_data.md").write_text("| 1,200 件 | data.json |\n")
+            section = "\n## 出典の表\n\n`build/README_data.md` の数字も使う。\n"
+            if with_table:
+                section += "\n| ID | 言うこと | 種類 | 出典 | 確認 |\n|---|---|---|---|---|\n| F1 | 48 件 | 数字 | S1 | 済 |\n"
+            (folder / "references.md").write_text(refs_md.HEAD + head + "| S1 | 元データ | build/data.csv | データ | 不明 | 不明 | 不可 |  |\n" + (section if in_ledger else ""))
+            if not in_ledger:
+                (folder / "構成案.md").write_text("# 構成案\n" + section)
+            assert "1,200 件" in refs_md.facts_text(folder)
+            before = {p.relative_to(folder): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+            for _ in range(2):
+                out = move_ledgers(ws)
+                assert any(f"Internal/{name} の出典の表は補足" in line for line in out), out
+                assert before == {p.relative_to(folder): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
         return ws / "Customers/A/x/references.json"
 
 
