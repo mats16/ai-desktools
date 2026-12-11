@@ -552,6 +552,40 @@ def ledger_errors(d):
     return errs
 
 
+def prepare_ledger(ws, f, today):
+    """check と apply が同じ条件で移せるかを見る。書き換える前の内容と、移せない理由を返す。"""
+    rel = f.relative_to(ws).as_posix()
+    if (f / LEDGER).exists():
+        return None, f"要判断: {rel} に references.json がもうあるので、references.md と「出典の表」を移していない。中身を references.json に寄せてから、references.md を消し「出典の表」の中身を消す"
+    try:
+        sec = refs_md.fact_section(f)
+        supplements = set()
+        root = f.resolve()
+        if sec:
+            for name in re.findall(r"`([^`]+\.md)`", "\n".join(sec[1][sec[2]:sec[3]])):
+                for p in (f / name, f / "build" / name):
+                    if p.is_file() and (resolved := p.resolve()).is_relative_to(root):
+                        supplements.add(resolved.relative_to(root).as_posix())
+                        break
+        if supplements:
+            return None, f"要判断: {rel} の出典の表は補足の Markdown（{', '.join(sorted(supplements))}）も参照する。数字と根拠を references.json の facts に手で移すまで、台帳と構成案を変えない"
+        d, notes = ledger_json(f, today)
+    except UnicodeDecodeError as e:
+        return None, f"要判断: {rel} の references.md か構成案が UTF-8 で読めないので、移していない（{e}）"
+    if errs := ledger_errors(d):
+        return None, f"要判断: {rel} の台帳を references.json にすると kumu が読めない形になる（{'・'.join(errs[:5])}）。references.md を直してから apply を回し直す"
+    return (sec, d, notes), None
+
+
+def ledger_plan(ws):
+    today = time.strftime("%Y-%m-%d")
+    out = []
+    for f in ledger_folders(ws):
+        _, problem = prepare_ledger(ws, f, today)
+        out.append(problem or f"移す: {f.relative_to(ws)}/ の references.md と「出典の表」 → references.json（前のものは .desk/migrate/ に控える）")
+    return out
+
+
 def move_ledgers(ws):
     """2026-12-11: 資料のフォルダの references.md と、構成案の「出典の表」を references.json（kumu の references/v1）にする。前のものは .desk/migrate/ に控え、
     references.md は控えに移し、構成案の「出典の表」は見出しを残して中身を 1 行にする。references.json がもうあるフォルダは変えない（要判断）。何度回してもよい。"""
@@ -567,28 +601,11 @@ def move_ledgers(ws):
     done = 0
     for f in folders:
         rel = f.relative_to(ws).as_posix()
-        if (f / LEDGER).exists():
-            out.append(f"要判断: {rel} に references.json がもうあるので、references.md と「出典の表」を移していない。中身を references.json に寄せてから、references.md を消し「出典の表」の中身を消す")
+        prepared, problem = prepare_ledger(ws, f, today)
+        if problem:
+            out.append(problem)
             continue
-        try:
-            sec = refs_md.fact_section(f)
-            supplements = set()
-            if sec:
-                for name in re.findall(r"`([^`]+\.md)`", "\n".join(sec[1][sec[2]:sec[3]])):
-                    for p in (f / name, f / "build" / name):
-                        if p.is_file() and p.resolve().is_relative_to(f.resolve()):
-                            supplements.add(p.relative_to(f).as_posix())
-                            break
-            if supplements:
-                out.append(f"要判断: {rel} の出典の表は補足の Markdown（{', '.join(sorted(supplements))}）も参照する。数字と根拠を references.json の facts に手で移すまで、台帳と構成案を変えていない")
-                continue
-            d, notes = ledger_json(f, today)
-        except UnicodeDecodeError as e:
-            out.append(f"要判断: {rel} の references.md か構成案が UTF-8 で読めないので、移していない（{e}）")
-            continue
-        if errs := ledger_errors(d):
-            out.append(f"要判断: {rel} の台帳を references.json にすると kumu が読めない形になる（{'・'.join(errs[:5])}）。references.md を直してから apply を回し直す")
-            continue
+        sec, d, notes = prepared
         (dst := bk / rel).mkdir(parents=True, exist_ok=True)
         (f / LEDGER).write_text(json.dumps(d, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
         if (f / "references.md").is_file():
@@ -2099,12 +2116,20 @@ def selftest_ledgers():
         v = json.loads((ws / "Internal/v/references.json").read_text())["references"]
         assert set(v) == {"S1", "S1-2"} and "updatedAt" not in v["S1"] and any("S1-2 にした" in x for x in o), o  # 重なる ID は名前を替えて残す。ない日付は書かない
         assert ledger_errors({"references": {"S 1": {"title": ""}}, "facts": {"F1": {"basis": {"refs": ["S9"]}}}}) == ["ID「S 1」", "S 1 の title", "F1 の basis.refs S9"]
-        for name, in_ledger, with_table in (("supplement", False, True), ("only-supplement", False, False), ("ledger-supplement", True, True)):
+        for name, in_ledger, with_table in (("supplement", False, True), ("only-supplement", False, False), ("ledger-supplement", True, True),
+                                           ("alias-supplement", False, True), ("fallback-supplement", False, True)):
             folder = ws / "Internal" / name
             folder.mkdir()
             (folder / "build").mkdir()
             (folder / "build/README_data.md").write_text("| 1,200 件 | data.json |\n")
-            section = "\n## 出典の表\n\n`build/README_data.md` の数字も使う。\n"
+            ref = "build/README_data.md"
+            if name == "alias-supplement":
+                alias = ws / "material-alias"
+                alias.symlink_to(folder, target_is_directory=True)
+                ref = str(alias / ref)
+            elif name == "fallback-supplement":
+                ref = "README_data.md"
+            section = f"\n## 出典の表\n\n`{ref}` の数字も使う。\n"
             if with_table:
                 section += "\n| ID | 言うこと | 種類 | 出典 | 確認 |\n|---|---|---|---|---|\n| F1 | 48 件 | 数字 | S1 | 済 |\n"
             (folder / "references.md").write_text(refs_md.HEAD + head + "| S1 | 元データ | build/data.csv | データ | 不明 | 不明 | 不可 |  |\n" + (section if in_ledger else ""))
@@ -2112,9 +2137,16 @@ def selftest_ledgers():
                 (folder / "構成案.md").write_text("# 構成案\n" + section)
             assert "1,200 件" in refs_md.facts_text(folder)
             before = {p.relative_to(folder): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+            later = ws / "Internal" / f"zz-after-{name}"
+            later.mkdir()
+            (later / "references.md").write_text("- [資料](https://example.com)\n")
             for _ in range(2):
+                planned = next(line for line in ledger_plan(ws) if f"Internal/{name} の出典の表" in line)
+                assert planned.startswith("要判断:") and "build/README_data.md" in planned, planned
                 out = move_ledgers(ws)
-                assert any(f"Internal/{name} の出典の表は補足" in line for line in out), out
+                assert planned in out, out
+                assert (later / "references.json").is_file() and not (later / "references.md").exists()
+                assert planned in ledger_plan(ws)
                 assert before == {p.relative_to(folder): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
         return ws / "Customers/A/x/references.json"
 
@@ -2337,7 +2369,7 @@ if __name__ == "__main__":
             data.append(f"分ける: {refs_md.INDEX}（手で書いた前の形）。Drive の節 {sum(bool(x.strip()) for x in ip[0])} 行は {DRIVE} に、作り直した索引に出ない {sum(map(len, moved.values()))} 行は "
                         f"Research/references.md に移し、同じ出典が出る {len(dropped)} 行と、頭の説明・書き方の例 {len(ip[3])} 行は消して（一覧に残す）、refs.py index で作り直す"
                         + (f"。要判断: 消すと見えなくなるのに移せない行が {len(stuck)} 行" if stuck else ""))
-        data += [f"移す: {f.relative_to(ws)}/ の references.md と「出典の表」 → references.json（前のものは .desk/migrate/ に控える）" for f in ledger_folders(ws)]
+        data += ledger_plan(ws)
         data += [f"消す: {refs_md.INDEX}（作った索引。もう使わない。.desk/migrate/ に控える）"] * bool(ip or (ws / refs_md.INDEX).is_file() and refs_md.generated(ws / refs_md.INDEX))
         print("\n".join(data + [f"移す: {s.relative_to(ws)} → {d.relative_to(ws)}" for s, d in moves] + [f"書き換える: {p.relative_to(ws)}{changed(p, ws_map)}" for p in edit]
                         + [f"frontmatter を足す: {p.relative_to(ws)}" for p, h in heads if h] + by_hand(ws, heads)
