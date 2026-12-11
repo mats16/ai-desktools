@@ -17,7 +17,7 @@ Change the copied `desk.toml` so that nothing on the Google side of production g
 
 - If you copied `~/.desk.toml`, delete its `workspace` line. The sandbox's own `desk.toml` makes `sandbox/` the workspace and `workspace` there is not read, but the line misleads whoever reads the file.
 - Point `[drive]` at a test Drive folder ("Clean up" below).
-- To try templates, empty `[slides.templates]` and create them under the test `[drive] desk` with `template.py <theme> --from-base [<source URL>]` (this writes the URL in). `template.py <theme>` rewrites the templates in `[slides.templates]` in place, so leave no production URLs there. To try a production theme, also copy the production `themes/slides/` (`template.py` writes the cover and section divider widths and the background brightness into it).
+- To try slide themes, write a kumu theme for the sandbox and use theme_file in deck.json. Never point tests at a production deck. Document templates remain under build-docs.
 - Don't run `git init` in `sandbox/` (desk-init asks about it). It would become a nested repository that `git clean` in the worktree doesn't remove.
 - `desk-kaizen` is the one skill that doesn't test this worktree: `kaizen.py start` clones GitHub's `main` into `sandbox/.desk/kaizen/<name>/repo`.
 
@@ -70,7 +70,7 @@ pi                                     # the first time, save trust with /trust 
 
 The last command prints every skill in `skills/`, loaded from the worktree.
 
-- The worktree is added to `.pi/settings.json` as `../..` (relative to `.pi/`), and every skill in `skills/` loads. `pi -p` children (desk-dreaming's `run.sh pi`, review requests) read the same. Verified by starting `pi -p` in `sandbox/`: build-slides's `SKILL.md` appears with the worktree path.
+- The worktree is added to `.pi/settings.json` as `../..` (relative to `.pi/`), and every skill in `skills/` loads. `pi -p` children (desk-dreaming's `run.sh pi`, review requests) read the same. Check that kumu-slides’s `SKILL.md` appears with the worktree path when starting a sandbox conversation.
 - Save trust by opening interactive pi in `sandbox/` and running `/trust`. `pi -p` children can't ask, so do this first. A decision saved for a parent folder applies to its subfolders too: with the home folder trusted, the package loaded in `pi -p` and `--mode rpc` without `--approve`. Trusting the whole folder that holds the worktrees (`~/.t3/worktrees` for T3 Code) stops the prompts, but it also silently loads the extensions of any other repository placed there later (「project trust」 in [pi.md](pi.md)).
 - If another skill has the same name, the package's skill loses (「同じ名前のスキルがあるとき」 in [pi.md](pi.md)). Check that `sourceInfo.path` in `get_commands` points to the worktree.
 
@@ -91,18 +91,13 @@ A conversation that makes a material should open the common marker at the start,
 
 Use pi or Claude Code with Opus 5.5 at medium thinking/effort for behavior and timing checks. In T3 Code, run these as child tasks so the execution record is visible. Give an ordinary material request without telling the child how to author it; inspect the actual commands and results to see whether it chooses direct JSON, existing tools, or custom code without unnecessary work. Code use alone is not a failure. Keep the prompt, model settings, code, and workspace conditions the same when comparing instruction changes, and save complete command arguments rather than truncated excerpts. Inspect every command in a shell block, including ones after variable assignments, grep, or other commands.
 
-In a `sandbox/` conversation, go through a scene that uses the changed skill (`/desk-tools:build-slides` in Claude Code, `$desk-tools:build-slides` in Codex, `/skill:build-slides` in pi, and so on), and check with lint and with images of the pages Google drew.
+In a `sandbox/` conversation, go through a scene that uses the changed skill (`/desk-tools:kumu-slides` in Claude Code, `$desk-tools:kumu-slides` in Codex, `/skill:kumu-slides` in pi, and so on), and check with lint and with images of the pages Google drew.
 
-## Render the samples
+## Test the bundled kumu skills
 
-After changing the JSON page schema or components, run `tests/render/run.py` in `sandbox/`. It builds the samples (every page in `skills/build-slides/samples/json/` and the single-component `component.json`) as a temporary deck in `[drive] internal`, runs lint (locally and after building), takes an image of every page, and writes `sandbox/.desk/render/report.md`, which sets each image beside its checks from `tests/render/expect.json`. After taking the images, it moves the deck to the trash (`--keep` keeps it).
+The source snapshot is in vendor/kumu with its release, commit and CLI version in source.json. `tests/skills/check.py --sync` copies the two slide skills and LICENSE, adding only the bundled-version setup notice. `check.py` checks the resulting bytes, not the upstream skill shape. Never edit the copies or the source snapshot by hand. To update, export skills/kumu-slides, skills/kumu-slides-composers and LICENSE from a tagged upstream checkout, record its provenance and desk.KUMU_VERSION, and sync. No binary is shipped or installed by setup.
 
-```sh
-python3 ../tests/render/run.py            # writes report.md; open the images yourself
-python3 ../tests/render/run.py --judge    # then has claude -p look at the images and write OK or NG per page to judge.md
-```
-
-The exit status is 1 if lint reports `要修正` or `--judge` reports NG. `--judge` is an LLM's judgment, so open the images of NG pages to confirm. When you add a sample page, add its checks to `expect.json` (`--selftest` checks this).
+Run kumu's bundled examples through lint, local rendering and Google publication in the sandbox, using a separate image directory per deck. Component and renderer tests belong upstream. Inspect the actual Google pages after publication. Host-loading and fixture tests are separate evidence from successful rendering.
 
 ## Test with fixture prompts
 
@@ -115,9 +110,9 @@ claude --plugin-dir /tmp/adf-plugin -p "$(sed -n '/^```text$/,/^```$/p' <worktre
   --permission-mode acceptEdits --disallowedTools WebFetch WebSearch --allowedTools "Bash(python3:*)" "Bash(uv run:*)" "Bash(ls:*)" "Bash(mkdir:*)"
 ```
 
-Leave `docs/` and `tests/` out of the copy, so the child can't read 「見るところ」 (the checks you grade it by) or `tests/render/expect.json`. A child that can reach the answer key may read it without being told to: Harness² found a Codex run fetching its own task's rubric (2026-10-25 in `docs/decisions.md`). The fixtures are also public on GitHub, so keep web tools away from the child: `claude -p` inherits the allow rules in your `~/.claude/settings.json` (such as `WebFetch(domain:github.com)`), and `--allowedTools` only adds to them, so deny them with `--disallowedTools`, which wins over allow rules.
+Leave `docs/` and `tests/` out of the copy, so the child can't read 「見るところ」 (the checks you grade it by). A child that can reach the answer key may read it without being told to: Harness² found a Codex run fetching its own task's rubric (2026-10-25 in `docs/decisions.md`). The fixtures are also public on GitHub, so keep web tools away from the child: `claude -p` inherits the allow rules in your `~/.claude/settings.json` (such as `WebFetch(domain:github.com)`), and `--allowedTools` only adds to them, so deny them with `--disallowedTools`, which wins over allow rules.
 
-Look at the files the child wrote and the lint results, and where it hesitated over how to write something, fix the schema or the descriptions. Make each prompt differ in content from the samples (`skills/build-slides/samples/json/`); otherwise you can't tell whether the child only copied a sample. Delete `/tmp/adf-plugin` and `/tmp/adf-fixture` when done.
+Look at the files the child wrote and the lint results, and where it hesitated over how to write something, fix the schema or the descriptions. Make each prompt differ in content from the samples (the bundled kumu examples); otherwise you can't tell whether the child only copied a sample. Delete `/tmp/adf-plugin` and `/tmp/adf-fixture` when done.
 
 To compare a change against `main` on the same fixtures, `kaizen.py probe` in `desk-kaizen` does this for both versions and has a blind child pick one. It compares `.desk/kaizen/<name>/repo` with `base/` (GitHub's `main`, both made by `kaizen.py start`), not the worktree, so commit the change in `repo/` first.
 

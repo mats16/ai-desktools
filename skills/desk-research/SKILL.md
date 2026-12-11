@@ -5,7 +5,7 @@ description: "Research that makes no material (「〇〇を調べて」「前に
 
 # Research
 
-Research for one material goes in that material's folder instead (`references.md` and `社内メモ_*.md`; `deck-workflow` → gathering materials). This skill holds research that makes no material, and the re-research of best practices whose results go into the plugin's skills.
+Research for one material goes in that material's folder instead (`references.json` and `社内メモ_*.md`; `deck-workflow` → gathering materials). This skill holds research that makes no material, and the re-research of best practices whose results go into the plugin's skills.
 
 | Situation | Open |
 |---|---|
@@ -17,11 +17,11 @@ Research for one material goes in that material's folder instead (`references.md
 Open this for a research request that makes no material (「〇〇を調べて」). Do not stop at answering in the reply. Leave the result in `Research/<topic>_<YYYYMMDD>.md`, so the same thing is not researched twice.
 
 - **Open the workspace's gathering recipes first** (`step: gather`: the company's search tools and sources). `desk.py recipes` (`deck-workflow`) lists them; where it is not installed, `grep -r -H -E '^(description|step):' recipes --include=RECIPE.md` in the workspace root (skip those under a recipe's `templates/`) ("Workspace rules" in `desk-feedback` → routing).
-- **Search first.** `grep -rln <word> Research/ references_index.md` finds earlier research and the sources used before. If one covers the request, read it, research only what is missing, and add to the same file (the date and what changed under 「更新」 at the end).
+- **Search first.** `grep -rln <word> Research/` finds earlier research, and `kumu refs-search <words> Customers Internal Research` (`kumu-slides`) the sources and facts used before. If one covers the request, read it, research only what is missing, and add to the same file (the date and what changed under 「更新」 at the end).
 - **What to write:** the request in the user's words, the conclusion in a few lines at the top, the evidence and its sources (URL and the date you checked), what you confirmed apart from what you inferred, and what is still unconfirmed. If it holds internal-only information, write 【社内】 at the top (「社外秘と顧客の情報」 in `deck-writing`).
 - **After writing or adding, copy it to Drive.** `drive_put.py research Research/<topic>_<YYYYMMDD>.md` (`deck-workflow` → Drive) converts it to Google Docs and uploads it to `Research` under `drive.desk` in `desk.toml` (created if missing). A file with the same name is overwritten, so the URL stays the same. The first time, add `- 上げた: Research/<topic>_<YYYYMMDD>.md → [<YYYYMMDD>_<topic>](URL)（初めて上げた日）` under the `Research` line of `drive_folders.md` (add the line if missing). The copy is a record for people to read in a browser. The md here is the original, and you search and read it here. Do not edit or comment on the Drive copy, because the next upload erases the edits and leaves the comments without their anchor.
-- **Where `deck-workflow` is not installed,** `drive_put.py` and `refs.py` are not available. Skip the Drive copy and the `references.md` row, and tell the user which two steps were skipped, so they can run them later from a conversation that has `deck-workflow`. The md under `Research/` is the original, so nothing is lost. Do not write `references.md` by hand, because `refs.py` keeps its format and rebuilds the index from it.
-- **Sources** that can help other materials: `refs.py add Research <URL> --use <what it is good for>` (`deck-workflow`; `Research/references.md`). `refs.py` rebuilds the overall index `references_index.md` from every folder's `references.md`, so do not edit the index by hand.
+- **Where `deck-workflow` is not installed,** `drive_put.py` is not available. Skip the Drive copy, and tell the user it was skipped, so they can run it later from a conversation that has `deck-workflow`. The md under `Research/` is the original, so nothing is lost.
+- **Sources** that can help other materials: write them in `Research/references.json` (kumu's `references/v1`: `title`, `location`, `category`, `public`, `checkedAt`, and in `note` what it is good for; "Reference and fact ledgers" in the authoring reference of `kumu-slides`), and check it with `kumu lint Research/references.json --brief`. Before adding, `grep -n` it for the URL and reuse the ID.
 
 ## Research rules
 

@@ -43,9 +43,9 @@ CHANGED_ID = re.compile(r"\[((?:ws-)?[a-z][\w-]*?-\d{3})\]")
 SKIP = shutil.ignore_patterns(".git", "docs", "tests", "sandbox", "__pycache__")  # 子に渡すプラグインの写し。docs/fixtures の「見るところ」（答えの基準）を子に見せない
 SELECT = Path(__file__).resolve().parents[1] / "prompt_select.md"
 UNATTENDED = "\n\n人のいない実行なので、確かめたいことがあっても聞かずに、依頼に書いてあることから決めて最後まで書く。決めたことは最後の返事に書く。"  # 確かめの決まり（deck-flow-003）をそのまま守って止まる子がいた（2026-10-30、GPT）
-REPLAY = ("desk-tools のスキル（deck-workflow と build-slides）に従い、{folder}/{outline} の構成で、スライドを JSON のページで書き直してください。"
+REPLAY = ("desk-tools のスキル（deck-workflow と kumu-slides）に従い、{folder}/{outline} の構成で、スライドを JSON のページで書き直してください。"
           "構成はもう決まっています。聞き手への確認、構成案のレビュー、代表の 3 枚のレビュー、/deck-review はせず、Google で組むことも画像を取ることもしないでください。"
-          "{folder}/build/ に deck.json と各ページの JSON を書き、build_slides.py lint deck.json の要修正を 0 にしたところで止めてください。")
+          "{folder}/build/ に deck.json と各ページの JSON を書き、kumu lint deck.json の要修正を 0 にしたところで止めてください。")
 
 
 def sh(*cmd, cwd=None, env=None, check=True):
@@ -132,8 +132,49 @@ def start(w):
     print(f"変える版: {w.repo}（ブランチ {w.branch}）\n前の版: {w.base}（{REPO} の main）\n変えたら commit し、kaizen.py lint・rebuild で確かめる")
 
 
+def kumu_command(plugin):
+    """比べるリポジトリが同梱したスキルの CLI を使う。既存のインストールは変えない。"""
+    meta = json.loads((plugin / "vendor" / "kumu" / "source.json").read_text())
+    return ["uvx", "--from", f"kumu=={meta['version']}", "kumu"]
+
+
+def kumu_env():
+    """kumu は desk.toml を読まないので、既知の設定を渡す。明示した環境変数を優先する。"""
+    cfg, ws = gapi.config(), gapi.workspace()
+    values = {"KUMU_COPYRIGHT": cfg.get("brand", {}).get("copyright"),
+              "KUMU_COMPANY": cfg.get("brand", {}).get("company"),
+              "GOOGLE_CLOUD_QUOTA_PROJECT": cfg.get("google", {}).get("quota_project")}
+    for key, folder in (("KUMU_THEME_DIR", ws / "themes" / "slides"), ("KUMU_ASSETS", ws / "assets")):
+        if folder.is_dir():
+            values[key] = str(folder)
+    return {k: os.environ.get(k) or str(v) for k, v in values.items() if os.environ.get(k) or v}
+
+
+def kumu_lint(plugin, build, presentation=None):
+    cmd = kumu_command(plugin) + ["lint", "deck.json"]
+    if presentation:
+        cmd += ["--presentation", presentation]
+    result = sh(*cmd, cwd=build, env=kumu_env(), check=False)
+    if result.returncode not in (0, 1):
+        sys.exit("kumu lint を実行できない。上のエラーを直してから回し直す")
+    try:
+        data = json.loads(result.stdout)
+        diagnostics = data["diagnostics"]
+        if not isinstance(diagnostics, list) or any(not isinstance(x, dict) or x.get("severity") not in ("error", "warn", "warning", "info") or not all(isinstance(x.get(k), str) for k in ("rule", "message")) for x in diagnostics):
+            raise ValueError("diagnostics")
+        if result.returncode == 1 and not any(x["severity"] == "error" for x in diagnostics):
+            raise ValueError("exit status")
+    except (ValueError, KeyError, TypeError):
+        sys.exit("kumu lint の結果を読めない。成功として扱わず、上の出力を確かめる")
+    return "\n".join([f"== 要修正: {sum(x['severity'] == 'error' for x in diagnostics)} ==",
+                       f"== 要確認: {sum(x['severity'] != 'error' for x in diagnostics)} =="] +
+                      [f"[{x['rule']}] p{x.get('page', 0)}: {x['message']}" for x in diagnostics])
+
+
 def lint_cmd(w, urls):
     w.need()
+    if any("/document/" not in url for url in urls) and (w.repo / "vendor" / "kumu" / "source.json").is_file():
+        sys.exit("kumu の点検には原稿の deck.json が要る。スライドは kaizen.py rebuild <名前> <資料のフォルダ> で確かめる")
     for url in urls:
         fid = gapi.file_id(url)
         kind, data = ("ドキュメント", gapi.request("GET", f"{gapi.DOCS}/{fid}")) if "/document/" in url else ("スライド", gapi.request("GET", f"{gapi.SLIDES}/{fid}"))
@@ -148,7 +189,7 @@ def lint_cmd(w, urls):
 
 
 def is_slides(build):
-    """build/ の正本がスライド（deck.json か pages.py）なら True、ドキュメント（doc.md）なら False。両方のスライドがあるときは build_slides.py が止める。"""
+    """build/ の正本がスライド（deck.json か pages.py）なら True、ドキュメント（doc.md）なら False。両方のスライドがあるときは kumu が止める。"""
     if any((build / f).is_file() for f in ("deck.json", "pages.py")):
         return True
     if (build / "doc.md").is_file():
@@ -160,7 +201,7 @@ def page_shots(folder, slides, repo):
     """check が出したページの画像（ファイルの名前 → パス）。スライドの画像は WebP にそろえる。base の側の前のバージョンの check_slides.py は PNG を出すので、
     同じ劣化なしの WebP にしてから比べる（同じ画素なら同じバイト列になる。形式の違いだけを、見た目の変更と数えない）。"""
     if slides and (old := sorted(folder.glob("p-*.png"))):
-        sh("uv", "run", "-q", repo / "skills" / "build-slides" / "scripts" / "sheet.py", "--webp", *old)
+        sh("uv", "run", "-q", repo / "skills" / "deck-review" / "scripts" / "sheet.py", "--webp", *old)
     return {p.name: p for p in sorted(folder.glob("p-*.webp" if slides else "p-*.png"))}
 
 
@@ -176,6 +217,19 @@ def rebuild(w, folders, pages=None, keep=False):
         made, outs, shots = [], [], {}
         try:
             for side in ("base", "head"):
+                plugin = (w.base if side == "base" else w.repo) if hasattr(w, "base") else w.repo
+                if slides and (plugin / "vendor" / "kumu" / "source.json").is_file():
+                    if (build / "pages.py").is_file() or json.loads((build / "deck.json").read_text()).get("apiVersion") != "slides/v1":
+                        sys.exit("古いスライドの原稿は自動で移さない。kumu の JSON を用意してから比べる")
+                    name = f"{time.strftime('%Y%m%d')}_検証_{w.name}_{label.replace(' ', '')}_{side}"
+                    result = sh(*kumu_command(plugin), "new", out_dir, name, "deck.json", cwd=build, env=kumu_env())
+                    fid = json.loads(result.stdout)["presentationId"]
+                    made.append(fid)
+                    outs.append(kumu_lint(plugin, build, fid))
+                    images = w.verify / "google" / label.replace(" ", "") / side
+                    sh(*kumu_command(plugin), "thumbnails", fid, "--out", images, *(["--pages", pages] if pages else []), cwd=build, env=kumu_env())
+                    shots[side] = page_shots(images, True, w.repo)
+                    continue
                 s = w.scripts(side, "build-slides" if slides else "build-docs")
                 # 前のバージョンにもある互換名を使う（head の側は新しい実装へ渡す）。
                 r = sh(sys.executable, s / ("slides.py" if slides else "docs.py"), "new", out_dir, f"{time.strftime('%Y%m%d')}_検証_{w.name}_{label.replace(' ', '')}_{side}", cwd=build, env={"DESK_VERIFY": "1"})
@@ -185,7 +239,7 @@ def rebuild(w, folders, pages=None, keep=False):
                 outs.append(sh(*cmd, cwd=build, env={"DESK_VERIFY": "1"}, check=False).stdout)
                 cj = Path(f"/tmp/slides_{fid[:8]}/changed.json")
                 if slides and cj.is_file() and any(x["image"] is None for x in json.loads(cj.read_text())["pages"]):  # 画像のないページ（WebP にできなかった）を、変わらなかったページと取り違えない
-                    sys.exit(f"{side} のページの画像を WebP にできなかった（check_slides.py check の出力）。uv と Pillow を確かめてから回し直す")
+                    sys.exit(f"{side} のページの画像を WebP にできなかった（kumu thumbnails の出力）。uv と Pillow を確かめてから回し直す")
                 shots[side] = page_shots(Path(f"/tmp/{'slides' if slides else 'docs'}_{fid[:8]}"), slides, w.repo)
         finally:
             for fid in made if not keep else []:
@@ -197,7 +251,7 @@ def rebuild(w, folders, pages=None, keep=False):
                 continue  # 選んでいないページと、前後で同じ画像のページ
             num = re.sub(r"\D", "", label)  # f-string の中の \ は Python 3.12 から
             out = img / f"deck{num}_p{page}.png"  # エージェントが読み書きするファイルは英数字の名前
-            sh("uv", "run", "-q", w.repo / "skills" / "build-slides" / "scripts" / "sheet.py", out, shots["base"][n], shots["head"][n], "--cols", "2", "--width", "800")
+            sh("uv", "run", "-q", w.repo / "skills" / "deck-review" / "scripts" / "sheet.py", out, shots["base"][n], shots["head"][n], "--cols", "2", "--width", "800")
             changed.append((page, out))
         detail, public = report(label, "スライド" if slides else "ドキュメント", *compare(*outs), title=str(folder))
         pics = "変わったページ: " + (", ".join(f"p{p}" for p, _ in changed) or "なし") + "（左が前の版、右が変えた版）\n\n" + "".join(f"<!-- img:{o.name} -->\n" for _, o in changed)
@@ -380,7 +434,9 @@ def lint_build(plugin, build):
     """変えた版の lint を、組まずに手元で（どちらの出力も同じ物差しで数える）。回らなければ None。"""
     if not build:
         return None
-    out = sh(sys.executable, plugin / "skills" / "build-slides" / "scripts" / "build_slides.py", "lint", "deck.json", "--all", cwd=build, env={"DESK_VERIFY": "1", "DESK_CONFIG": ""}, check=False).stdout  # --all: 既定は前に回したときから変わったページだけで、書く役の最後の lint のあとでは、ほとんどのページを見ない
+    if (plugin / "vendor" / "kumu" / "source.json").is_file():
+        return kumu_lint(plugin, build)
+    out = sh(sys.executable, plugin / "skills" / "build-slides" / "scripts" / "build_slides.py", "lint", "--all", cwd=build, env={"DESK_VERIFY": "1", "DESK_CONFIG": ""}, check=False).stdout
     return out if COUNT.search(out) else None
 
 
@@ -685,7 +741,7 @@ def shots_selftest():
         for d, colors in ((base, ((200, 0, 0), (200, 0, 0))), (head, ((200, 0, 0), (0, 0, 200)))):
             for n, c in enumerate(colors, 1):
                 png(d / f"p-{n:02d}.png", c)
-        page_shots(head, True, repo)  # head の側は、check_slides.py check が WebP にしたもの
+        page_shots(head, True, repo)  # head の側は、kumu thumbnails が WebP にしたもの
         b, h = page_shots(base, True, repo), page_shots(head, True, repo)
         assert sorted(b) == sorted(h) == ["p-01.webp", "p-02.webp"] and not list(base.glob("*.png"))
         assert b["p-01.webp"].read_bytes() == h["p-01.webp"].read_bytes() and b["p-02.webp"].read_bytes() != h["p-02.webp"].read_bytes()
@@ -700,7 +756,7 @@ def selftest():
         root = Path(d).resolve()
         (root / "material" / "build").mkdir(parents=True)
         (root / "material" / "build" / "deck.json").write_text("{}")
-        for side, names in (("base", ("slides.py", "gslides.py")), ("head", ("slides.py", "gslides.py", "build_slides.py", "check_slides.py"))):
+        for side, names in (("base", ("slides.py", "gslides.py")), ("head", ("slides.py", "gslides.py", "kumu", "check_slides.py"))):
             (root / side).mkdir()
             for name in names:
                 (root / side / name).touch()
@@ -881,6 +937,34 @@ def selftest():
             os.environ.pop("CODEX_HOME") if old_home is None else os.environ.__setitem__("CODEX_HOME", old_home)
     assert "混ざっている（変えた決まり a-001, b-002" in probe_verdict([row("差なし")], ["a-001", "b-002"])
     assert claude_meta('{"type":"system","subtype":"init","plugins":[{"name":"desk-tools","path":"/elsewhere"}]}\n{"type":"result","total_cost_usd":1.5}', Path("/tmp/x")) == (1.5, "読み込んだ desk-tools が写しでない（/elsewhere）")
+    with tempfile.TemporaryDirectory() as d:
+        plugin = Path(d)
+        (plugin / "vendor/kumu").mkdir(parents=True)
+        (plugin / "vendor/kumu/source.json").write_text('{"version":"0.5.1"}')
+        assert kumu_command(plugin) == ["uvx", "--from", "kumu==0.5.1", "kumu"]
+        (plugin / "themes/slides").mkdir(parents=True)
+        (plugin / "assets").mkdir()
+        cfg = {"brand": {"copyright": "© Test", "company": "Test"}, "google": {"quota_project": "test-project"}}
+        with patch.object(gapi, "config", return_value=cfg), patch.object(gapi, "workspace", return_value=plugin), patch.dict(os.environ, {}, clear=True):
+            expected = {"KUMU_COPYRIGHT": "© Test", "KUMU_COMPANY": "Test", "GOOGLE_CLOUD_QUOTA_PROJECT": "test-project", "KUMU_THEME_DIR": str(plugin / "themes/slides"), "KUMU_ASSETS": str(plugin / "assets")}
+            assert kumu_env() == expected
+            with patch(__name__ + ".sh", return_value=SimpleNamespace(returncode=0, stdout='{"diagnostics":[]}')) as run:
+                kumu_lint(plugin, plugin)
+                assert run.call_args.kwargs["env"] == expected
+            with patch.dict(os.environ, {"KUMU_COPYRIGHT": "© Override", "GOOGLE_CLOUD_QUOTA_PROJECT": "override"}):
+                assert kumu_env() == expected | {"KUMU_COPYRIGHT": "© Override", "GOOGLE_CLOUD_QUOTA_PROJECT": "override"}
+            with patch.object(gapi, "config", return_value={}):
+                assert "KUMU_COPYRIGHT" not in kumu_env()
+        with patch(__name__ + ".sh", return_value=SimpleNamespace(returncode=0, stdout='{"diagnostics":[]}')) as run:
+            assert "要修正: 0" in kumu_lint(plugin, plugin, "test")
+            assert run.call_args.args[-2:] == ("--presentation", "test")
+        for output, rc in (("{}", 0), ('{"diagnostics":[]}', 1), ('{"diagnostics":[{}]}', 0), ('{"diagnostics":null}', 0), ("error", 2)):
+            with patch(__name__ + ".sh", return_value=SimpleNamespace(returncode=rc, stdout=output)):
+                try:
+                    kumu_lint(plugin, plugin)
+                    raise AssertionError("失敗を成功にした")
+                except SystemExit:
+                    pass
     shots_selftest()
     print("selftest ok")
 

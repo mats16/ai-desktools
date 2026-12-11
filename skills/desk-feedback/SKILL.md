@@ -30,7 +30,7 @@ Write what lets the model think, and instruct only where thinking cannot reach.
 
 - **Knowledge** (a principle, its reason, its source, a before-and-after example) suits 知見 and the plugin. The model can apply it to pages the rule's author never saw.
 - **An instruction** 「〜のときは〜する（理由）」 suits what principles do not decide: the specifics of this environment, a customer's preference, and a decision the user made. Keep the reason, so a later reader can tell when it stops holding ([recipes.md](recipes.md) §4).
-- **A check** suits what can be counted (sizes, characters, positions, a banned string). Put it in a `checks.py` and say in the rule that lint checks it ("Verifying rules" in [routing.md](routing.md)).
+- **A check** suits what can be counted (sizes, characters, positions, a banned string). For documents put it in `checks.py`; for slides use an actual kumu check or keep it in review while proposing support upstream. Say lint checks it only when it does ("Verifying rules" in [routing.md](routing.md)).
 - **Write only the difference from the plugin.** A workspace rule that repeats the plugin goes stale when the plugin changes.
 
 ## Steps

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""スライドとドキュメントで同じ lint の部品: 本文の表記の決まり（HARD・WARN）、色のコントラスト、出典の表の照合、指摘の入れ物（Report）、
-ワークスペースの点検（recipes/ の下の checks.py）、要確認の記録（.desk/lint_runs.jsonl）。スライドは build-slides の lint.py、
+"""スライドとドキュメントで同じ lint の部品: 本文の表記の決まり（HARD・WARN）、色のコントラスト、台帳（references.json）の数字との照合、指摘の入れ物（Report）、
+ワークスペースの点検（recipes/ の下の checks.py）、要確認の記録（.desk/lint_runs.jsonl）。スライドは build-docs の lint.py、
 ドキュメントは build-docs の doc_lint.py が読む。標準ライブラリだけ。
 usage: python3 textlint.py --stats   要確認の残り方（規則ごと。desk-dreaming/run.md の 5）
        python3 textlint.py --selftest"""
@@ -103,25 +103,32 @@ NO_LINK = "出典の行にリンクがない"
 # .xml・.json 一般は見ない（GitHub の /blob/…/pom.xml のように、人の読むファイルのページがある）
 FEED_LINK = "人の読むページでないリンク"
 FEED = re.compile(r"\.(rss|atom)(?=[?#]|$)|/(rss|atom|feeds?)(\.xml)?(?=[/?#]|$)|[?&](feed|format)=(rss|atom)", re.I)
-# [deck-lint-026] ページの数字は出典の表にあるものだけ。足すときは先に表へ足す（deck-content-064、deck-writing）。表は refs.py が資料のフォルダから読む
-NOT_IN_FACTS = "出典の表にない数字"
+# [deck-lint-026] ページの数字は台帳（資料のフォルダの references.json）の事実の claim にあるものだけ。足すときは先に台帳へ足す（deck-content-064、deck-writing）。
+# スライドは kumu lint の ref/unbacked-number が同じことを見る。これはドキュメントの分
+NOT_IN_FACTS = "台帳にない数字"
 HEAD_PERIOD, BULLET_PERIOD = "見出しの句点", "箇条書きの句点の混在"  # deck-content-066・deck-content-067（deck-writing）。名前は Docs の規則と同じ（Docs は見出しのスタイル、箇条書きのリストごと）
 # [deck-lint-023] 見出しは短い名詞句。言い切りは判断を頼むページと数字の結論のページの 2〜3 枚だけ（deck-content-041 と content の 6（deck-writing）、docs-visual-002（deck-design））
 HEAD_POLITE = "見出しが「ください・します」で終わる"
 POLITE_END = re.compile(r"(ください|します|しましょう)$")
 FONT_NG = f"書体が {FONT} でない"  # スライドはテンプレートの書体（deck_font）と比べる。Google Fonts にない書体は、API が受け付けても黙って別の書体で描かれる（api.md）。英数字だけの MONO（コード）は通す
-MONO_NG = f"等幅の {MONO_DEFAULT} に和文"  # 名前は既定の書体のまま（台帳と lint_runs.jsonl が名前で数える）。テーマの mono なら指摘にその名前を出す。MONO に和文の字形はなく、Google が別の書体で描く。和文は FONT にする（build_slides.py の mono_reqs。slides-visual-014、deck-design）
+MONO_NG = f"等幅の {MONO_DEFAULT} に和文"  # 名前は既定の書体のまま（台帳と lint_runs.jsonl が名前で数える）。テーマの mono なら指摘にその名前を出す。MONO に和文の字形はなく、Google が別の書体で描く。和文は FONT にする（docs.py の mono_reqs。slides-visual-014、deck-design）
 HARD_NAMES = set(HARD) | {HEAD_PERIOD, HEAD_POLITE, FONT_NG, MONO_NG}  # スライドとドキュメントで同じ要修正（それぞれの lint が足す）
 
 
 def load_facts(folder=".."):
-    """資料のフォルダ（build/ の親）の出典の表の文字（同じフォルダの refs.py の facts_text）。build_slides.py lint・docs.py check が build/ で呼び、
-    lint_slides・lint_gdoc の facts に渡す。refs.py はパスで読む（build/ に同じ名前のファイルがあっても取り違えない）。"""
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("refs", os.path.join(os.path.dirname(os.path.abspath(__file__)), "refs.py"))
-    refs = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(refs)
-    return refs.facts_text(folder)
+    """資料のフォルダ（build/ の親）の台帳 references.json（kumu の references/v1）の事実の claim を並べた文字。docs.py lint・docs.py check が build/ で呼ぶ。
+    kumu の ref/unbacked-number と同じく、出典の題や basis.note の数は入れない。台帳も構成案もないフォルダ（見本・試しの組み）は None（lint は見ない）。
+    台帳がないか読めない・事実がなければ空の文字（lint が「台帳に事実がない」と出す。形の誤りは kumu lint references.json が出す）。"""
+    p = os.path.join(folder, "references.json")
+    if not os.path.isfile(p) or not os.path.getsize(p):
+        outline = os.path.isdir(folder) and any(n.startswith("構成案") and n.endswith(".md") for n in os.listdir(folder))
+        return "" if outline else None
+    try:
+        with open(p, encoding="utf-8") as f:
+            facts = json.load(f).get("facts") or {}
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return "\n".join(str(x.get("claim", "")) for x in facts.values() if isinstance(x, dict)) if isinstance(facts, dict) else ""
 
 
 DIGITS = re.compile(r"\d+(?:\.\d+)?")
@@ -129,7 +136,7 @@ NUMBER = re.compile(r"(?<![A-Za-z\d.])" + DIGITS.pattern)  # 表の数の読み�
 
 
 def not_in_facts(texts, facts):
-    """texts の統計らしい数字（NUM。NO_SOURCE と同じもの）のうち、数の字が出典の表の文字 facts（refs.py の facts_text）にないもの。全角と桁区切りはそろえて、数の字だけを比べる。
+    """texts の統計らしい数字（NUM。NO_SOURCE と同じもの）のうち、数の字が台帳の事実の文字 facts（load_facts）にないもの。全角と桁区切りはそろえて、数の字だけを比べる。
     丸めた値は、ページの書き方のまま表の「言うこと」に書く（deck-sources-007。表 3.24 倍だけならページの 3.2 倍は出す）。
     ponytail: 単位と意味（15% と 15 社、範囲の下の値、NUM が数えない数）は見ない。それは照合の子の 2 回目（deck-review/prompt_sources.md の "Pages"）が見る"""
     norm = lambda t: re.sub(r"(?<=\d),(?=\d{3})", "", unicodedata.normalize("NFKC", t))
@@ -148,8 +155,8 @@ def not_in_facts(texts, facts):
 
 
 def facts_hit(where, miss, facts):
-    """出典の表にない数字の指摘の 1 行（スライドはページ、ドキュメントは段落の場所）。"""
-    return f"{where}: 「" + "」「".join(miss[:4]) + "」" + ("（出典の表がない）" if not facts else "。先に出典の表へ足すか、表の値にする")
+    """台帳にない数字の指摘の 1 行（スライドはページ、ドキュメントは段落の場所）。"""
+    return f"{where}: 「" + "」「".join(miss[:4]) + "」" + ("（台帳に事実がない）" if not facts else "。先に references.json の facts に足すか、台帳の値にする")
 
 
 class Report:
@@ -159,7 +166,7 @@ class Report:
     def __init__(self):
         self.hits = defaultdict(list)
         self.extra_hard = set()  # ワークスペースの点検（checks.py の HARD）の要修正の名前（workspace_checks が足す）
-        self.where = lambda hit: ""  # 指摘の後ろに付ける、作ったものの中の場所（build_slides.py lint が JSON のページの部品の場所を引く）
+        self.where = lambda hit: ""  # 指摘の後ろに付ける、作ったものの中の場所（docs.py lint が JSON のページの部品の場所を引く）
 
     def scan(self, where, text, rules):
         text = URL.sub("", text).strip()
@@ -309,9 +316,15 @@ def selftest():
         log_run(a, "d1", log), log_run(b, "d1", log), log_run(b, "d2", log)
         with contextlib.redirect_stdout(io.StringIO()):
             assert stats(log) == [("あおり", 2, 3, 2)]
-    with tempfile.TemporaryDirectory() as tmp:  # load_facts はプラグインの refs.py をパスで読む
-        Path(tmp, "構成案.md").write_text("## 出典の表\n\n| ID | 言うこと | 種類 | 出典 | 確認 |\n|---|---|---|---|---|\n| F1 | 40% | 数字 | S1 | 済 |\n")
-        assert load_facts(tmp) == "40%" and load_facts(os.path.join(tmp, "nothing")) is None  # 資料のフォルダの出典の表を読み、構成案も台帳もなければ None
+    with tempfile.TemporaryDirectory() as tmp:
+        assert load_facts(tmp) is None and load_facts(os.path.join(tmp, "nothing")) is None  # 構成案も台帳もなければ None
+        Path(tmp, "構成案.md").write_text("# 構成案\n")
+        assert load_facts(tmp) == ""  # 構成案はあるが台帳がない
+        Path(tmp, "references.json").write_text(json.dumps({"apiVersion": "references/v1", "kind": "references", "references": {"S1": {"title": "x 99%"}},
+                                                            "facts": {"F1": {"claim": "40%", "category": "number", "basis": {"refs": ["S1"], "note": "表 7"}}}}))
+        assert load_facts(tmp) == "40%"  # claim だけ
+        Path(tmp, "references.json").write_text("{")
+        assert load_facts(tmp) == ""
     assert not_in_facts(["売上は 1,200 億円", "３．２倍", "12%"], "1200 億円、3.2 倍") == ["12%"]  # 桁区切り・全角はそろえ、表にない値だけを出す
     assert not_in_facts(["40.0 %", "0.60 ドル", "100 件", "3.2 倍"], "40%、0.6 ドル、100.0 件、3.24 倍") == ["3.2 倍"]  # 小数の終わりの 0 は見ない。丸めた値は出す
     # ワークスペースの点検: HARD の名前だけ要修正になる。recipes/ の下のどのレシピのフォルダの checks.py も、持っている関数（slides・doc）だけ

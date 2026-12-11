@@ -8,7 +8,7 @@ import itertools, json, os, re, sys
 from collections import Counter, defaultdict
 
 sys.dont_write_bytecode = True
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # スライドと同じ部品（gapi・brand・textlint）は、build-slides のものの写しを隣に持つ
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # このスキルの部品（gapi・brand・textlint）を読む
 import gapi, textlint  # noqa: E402
 from brand import FONT, MONO_DEFAULT  # noqa: E402
 from textlint import (FEED, FEED_LINK, HARD, HEAD_PERIOD, HEAD_POLITE, FONT_NG, JA, MONO_NG, NO_LINK, NOT_IN_FACTS, NUM, POLITE_END, WARN, facts_hit, load_facts,  # noqa: E402
@@ -316,7 +316,7 @@ def selftest():
     assert not g.hits["図の題がない"]  # すぐ後ろが改ページの図は表紙のロゴ（docs.py の cover）
     with contextlib.redirect_stdout(io.StringIO()):  # ドキュメントの段落も同じ照合。出典の行は数えない
         lint_gdoc({**gdoc, "body": {"content": [gp("要旨", "HEADING_1"), gp("一次回答が 40% 減った。"), gp("売上が 99% 増加", "HEADING_2"), gp("残りは 15% だった。"), gp("出典: 社内の集計（2026 年 9 月、12%）")]}}, g := Report(), facts="| F1 | 40% |")
-    assert [h.split(": ", 1)[1] for h in g.hits[NOT_IN_FACTS]] == ["「99%」。先に出典の表へ足すか、表の値にする", "「15%」。先に出典の表へ足すか、表の値にする"], g.hits[NOT_IN_FACTS]
+    assert [h.split(": ", 1)[1] for h in g.hits[NOT_IN_FACTS]] == ["「99%」。先に references.json の facts に足すか、台帳の値にする", "「15%」。先に references.json の facts に足すか、台帳の値にする"], g.hits[NOT_IN_FACTS]
     print("selftest ok")
 
 

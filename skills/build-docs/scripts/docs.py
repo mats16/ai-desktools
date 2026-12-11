@@ -14,7 +14,7 @@ usage（資料の build/ で。doc.md は今いるフォルダのもの）:
                                 意味の変わる恐れを出し、資料のフォルダの wording.json に残す（wording.py。build-docs の lint.md の「Japanese check」）
   docs.py export <URL か ID> <出力.docx か .pdf>   Word か PDF で書き出す（相手が Word を求めたときだけ。納品は Google Docs の URL）
   docs.py --selftest
-見た目の決まりは deck-design → docs。書体・色・著作権表示はスライドと同じもの（brand.py。build-slides のものの写し）を使う。lint は doc_lint.py。"""
+見た目の決まりは deck-design → docs。書体・色・著作権表示はこのスキルの brand.pyを使う。lint は doc_lint.py。"""
 import contextlib, difflib, glob, hashlib, io, json, os, re, shutil, subprocess, sys, tempfile
 from collections import Counter
 from itertools import zip_longest
@@ -61,7 +61,7 @@ SRC = "docs_py_src"  # 組んだ doc.md のフォルダ（ワークスペース�
 P_FIELDS = ("namedStyleType,alignment,indentStart,indentFirstLine,indentEnd,shading,borderTop,borderBottom,borderLeft,borderRight,"
             "spaceAbove,spaceBelow,lineSpacing,keepWithNext")
 T_FIELDS = "bold,italic,underline,strikethrough,link,weightedFontFamily,fontSize,foregroundColor,backgroundColor"  # 書かない項目は、名前付きスタイルに戻す
-INLINE = re.compile(r"\\([\\*`\[\]])|\*\*\*(.+?)\*\*\*|\*\*(.+?)\*\*|`([^`]+)`|\[([^\]]+)\]\((https?://[^)\s]+)\)")  # スライドの記法（build_slides.py の MD）のうち、ドキュメントで使うもの
+INLINE = re.compile(r"\\([\\*`\[\]])|\*\*\*(.+?)\*\*\*|\*\*(.+?)\*\*|`([^`]+)`|\[([^\]]+)\]\((https?://[^)\s]+)\)")  # ドキュメントのインライン記法
 ASCII = re.compile(r"[ -~]+")
 
 
@@ -78,7 +78,7 @@ def mm(v):
 
 
 def runs(s, st=None):
-    """本文の中の書き方（スライドの記法と同じ。build_slides.py の spec_md）: **太字**、***赤の太字***（RED_TEXT）、[文字](URL)、`コード`、記号そのものは \\* のように \\ を付ける。
+    """本文の中の書き方: **太字**、***赤の太字***（RED_TEXT）、[文字](URL)、`コード`、記号そのものは \\* のように \\ を付ける。
     太字・赤の中にはリンクとコードを、リンクの中にはコードを入れられる（***[文字](URL)***）。大きさの {32:…} はスライドだけ。戻り: (文字, 文字の書式) の並び。"""
     st, out, i = st or {}, [], 0
 
@@ -243,7 +243,7 @@ class Doc:
 
 
 # [docs-write-011] mermaid の図は、手元の mermaid-cli（npx でバージョンを固定して取ってくる）で描く。URL から図を作るサービス（mermaid.ink など）には、図の中身が
-# 第三者に渡るので渡さない（../../build-slides/assets/README.md）。色はテーマの colors、書体はテーマの FONT、文字は本文と同じ大きさ。書体は手元に入っているもので描かれる
+# 第三者に渡るので渡さない（assets/README.md）。色はテーマの colors、書体はテーマの FONT、文字は本文と同じ大きさ。書体は手元に入っているもので描かれる
 MERMAID_CLI = "@mermaid-js/mermaid-cli@11.17.0"  # バージョンを固定する（バージョンが変わると描き方が変わりうる。PNG の指紋に入れる）。手元の mmdc はバージョンが分からないので使わない
 MERMAID_SCALE = 3  # 描く倍率（PNG の画素 / CSS の画素）。印刷してもにじまない
 MERMAID_DIR = "mermaid"  # 描いた PNG を置く build/ の中のフォルダ。中身・テーマ・倍率が同じなら描き直さない（名前が指紋）
@@ -451,7 +451,7 @@ def fingerprint(did):
 
 
 def footer_text(name):
-    """スライドと同じ著作権表示と、NAME の末尾の秘密区分（build_slides.py の finish）。資料名は出さない。"""
+    """スライドと同じ著作権表示と、NAME の末尾の秘密区分（docs.py の finish）。資料名は出さない。"""
     c = re.search(r"(?:^|[｜|])\s*(Internal Only|Confidential)\s*$", name, re.I)
     return COPYRIGHT + (f"｜{c.group(1)}" if c else "")
 
@@ -521,8 +521,8 @@ def new(folder, name):
 
 STANDARD = "standard"  # 組み込みのテーマ（docs.py の既定の値）。theme を書かず、[docs] default_theme もないとき。doc.md に theme: standard とも書ける
 DEFAULT_NOTE = "既定。A4・本文 10.5pt・濃紺の見出し・濃紺の地の表の見出しの行（deck-design → docs）"  # themes/docs/standard.json の description で書き換えられる
-# [docs-write-012] テーマのファイル。スライドのテーマのファイル（build_slides.py の read_theme）と同じ形で、頭の apiVersion・kind と description・font・mono・colors は
-# 同じキー。page・margins・styles はドキュメントだけのキー。バージョンはキーの意味が変わるときだけ上げる（../../build-slides/pages.md の slides-pages-035 と同じ考え方）
+# [docs-write-012] テーマのファイル。スライドのテーマのファイル（docs.py の read_theme）と同じ形で、頭の apiVersion・kind と description・font・mono・colors は
+# 同じキー。page・margins・styles はドキュメントだけのキー。バージョンはキーの意味が変わるときだけ上げる（../../build-docs/pages.md の slides-pages-035 と同じ考え方）
 API_VERSION = "docs/v1"
 WS_THEMES = ("themes", "docs")  # ワークスペースの themes/docs/<名前>.json（ファイルの名前がテーマの名前）
 # colors に書ける役割（6 桁の色）。HEAD・TEXT・SUB・RULE・PANEL・RED_TEXT はスライドの役割と同じ意味。TABLE_HEAD・TABLE_HEAD_TEXT はドキュメントだけ
@@ -618,7 +618,7 @@ def cmd_themes():
 
 
 def need_theme(doc):
-    """new で、standard のほかにテーマがあるのに doc.md の先頭に theme: がなければ、一覧を出して止める（build_slides.py の need_theme と同じく、選ぶものがあるときだけ。
+    """new で、standard のほかにテーマがあるのに doc.md の先頭に theme: がなければ、一覧を出して止める（docs.py の need_theme と同じく、選ぶものがあるときだけ。
     themes/docs/standard.json に説明だけを書いたときは止めない。desk-kaizen の検証では止めない）。"""
     if not doc.meta.get("theme") and set(theme_names()) - {STANDARD} and not os.environ.get("DESK_VERIFY"):
         cmd_themes()
@@ -1296,7 +1296,7 @@ def selftest():
     assert runs("**太字**と[リンク](https://a.b/c)と`x=1`") == [("太字", {"bold": True}), ("と", {}), ("リンク", {"link": {"url": "https://a.b/c"}}), ("と", {}),
                                                                 ("x=1", {"code": True})]
     assert runs("ふつう") == [("ふつう", {})] and runs("") == []
-    # スライドと同じ記法: 赤の太字、中のリンクとコード、記号そのもの（build_slides.py の spec_md）
+    # スライドと同じ記法: 赤の太字、中のリンクとコード、記号そのもの（docs.py の spec_md）
     assert runs("a***b[c](https://x)***\\*d") == [("a", {}), ("b", {"bold": True, "red": True}), ("c", {"bold": True, "red": True, "link": {"url": "https://x"}}), ("*d", {})]
     assert runs("**`x`**") == [("x", {"bold": True, "code": True})] and render(runs("***赤*** と **太**")) == "***赤*** と **太**"
     w = Writer(1)

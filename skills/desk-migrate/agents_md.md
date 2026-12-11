@@ -11,7 +11,7 @@ Until 2026-10-31, desk-init placed `AGENTS.md` and `CLAUDE.md` in the workspace,
    - 「資料を作る・直すとき」: confirming the four questions before starting (deck-flow-003), reviewing a new material before returning it (step 9, `deck-review`), and requests after delivery (`deck-workflow` → requests after delivery)
    - 「修正の指示」, including 「メモリに書いて済ませない」: `desk-feedback` → recording a correction
    - 「調べもの」: `desk-research`
-   - 「フォルダの置き方」: "Workspace layout" and step 5 (git) in `desk-init`, and searching `references_index.md` and `drive_folders.md` first (step 3 of `deck-workflow`). The customers in 「顧客とフォルダ」 are the folders under `Customers/`
+   - 「フォルダの置き方」: "Workspace layout" and step 5 (git) in `desk-init`, and searching `drive_folders.md` and the `references.json` ledgers first (step 3 of `deck-workflow`). The customers in 「顧客とフォルダ」 are the folders under `Customers/`
    - `CLAUDE.md` (「コンパクションへの備え」): deck-flow-005 and deck-flow-015 in `deck-workflow`. Its 「Compact Instructions」 has no plugin home: Claude Code reads it only from `CLAUDE.md`, so keep it there if the owner wants it
 2. **Plan.** Sort every item of both files into one of three:
    - The plugin now says it: delete it only after you have opened the place the list names and found the same point there. If you cannot find it, treat the item as the owner's (the next two).

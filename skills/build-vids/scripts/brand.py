@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""スライド（build_slides.py）とドキュメント（docs.py）で同じ、見た目の共通の値: 書体と字幅の表、色の既定、会社の著作権表示とロゴ（desk.toml の [brand]）、
+"""スライド（docs.py）とドキュメント（docs.py）で同じ、見た目の共通の値: 書体と字幅の表、色の既定、会社の著作権表示とロゴ（desk.toml の [brand]）、
 使い回す画像（asset）。どちらのテーマのファイルの font・mono も、ここの theme_font・theme_mono で確かめる。標準ライブラリだけ。
 usage: python3 brand.py --selftest"""
 import os, re, sys, tomllib
@@ -11,7 +11,7 @@ import gapi  # noqa: E402
 
 # ---- 書体（deck-design → slides §2） ----
 FONT = "Noto Sans JP"  # Google Fonts の名前。Noto Sans CJK JP と字形・文字幅は同じ（Google Fonts にない書体は黙って別の書体になる）
-# Google Slides で描けることを確かめた、和文のある Google Fonts（2026-10-07。build-slides の template_fonts.md）。会社のテーマの書体はここから選ぶ
+# Google Slides で描けることを確かめた、和文のある Google Fonts（2026-10-07。build-docs の template_fonts.md）。会社のテーマの書体はここから選ぶ
 JP_FONTS = {FONT, "Noto Serif JP", "BIZ UDPGothic", "BIZ UDGothic", "BIZ UDPMincho", "M PLUS 1p", "M PLUS 2", "M PLUS Rounded 1c", "Zen Kaku Gothic New",
             "Zen Maru Gothic", "Sawarabi Gothic", "Kosugi Maru", "IBM Plex Sans JP", "LINE Seed JP", "Murecho", "Shippori Mincho", "Zen Old Mincho", "Klee One"}
 MONO_DEFAULT = "Cascadia Mono"  # コードの箱・コマンドの等幅の書体の既定（Google Fonts。Windows Terminal の既定でリガチャがない。slides-visual-014、deck-design）。和文の字形がないので、ASCII の続きにだけ付ける（mono_reqs）
@@ -45,14 +45,14 @@ DM_SANS_BOLD_EM = dict(zip(ASCII_EM, (
     .49, .47, .27, .47, .58)))
 FONT_EM = {FONT: (ASCII_EM, ASCII_BOLD_EM), "DM Sans": (DM_SANS_EM, DM_SANS_BOLD_EM)}  # 英数字の幅を測った書体（Regular, Bold）。テーマの font には、JP_FONTS とこれが書ける。ほかの JP_FONTS は Noto Sans JP の幅で見込む
 
-# ---- 色の既定。テーマのファイルの colors に同じ名前で書くと替わる（build_slides.py の FIXED、docs.py の load_theme） ----
+# ---- 色の既定。テーマのファイルの colors に同じ名前で書くと替わる（docs.py の FIXED、docs.py の load_theme） ----
 WHITE = "FFFFFF"
 TEXT, RULE = "303F47", "DCE0E2"  # 本文／罫線（スライドでは濃紺の上の補足も）
 
 
 # ---- 会社の著作権表示とロゴ ----
 def _brand():
-    """desk.toml の [brand]（社名と著作権表示。build-slides の template_create.md）。import のときに読むので gapi.locate で探し、gapi の覚えた結果を作らない。
+    """desk.toml の [brand]（社名と著作権表示。build-docs の template_create.md）。import のときに読むので gapi.locate で探し、gapi の覚えた結果を作らない。
     書き方の誤り（読めない ~/.desk.toml も）では止めない（config() を呼ぶところと desk-init の doctor.py が止める）。"""
     try:
         return tomllib.loads(p[0].read_text(encoding="utf-8")).get("brand", {}) if (p := gapi.locate()) else {}
@@ -67,7 +67,7 @@ BRAND_COPYRIGHT = _BRAND.get("copyright", PLACEHOLDER_COPYRIGHT)  # 初公表年
 LOGO = _BRAND.get("logo")  # ドキュメントの表紙のロゴ（assets/ の中のパスか URL）。なければ置かない
 COPYRIGHT_PT = 9  # 著作権表示と、高さをそろえるページ番号だけは 11pt 以上の例外。本文を邪魔しない（2026-10-08、ページ番号は 2026-10-13）
 COPYRIGHT_FOOTER = re.compile(r"^©\s*\d{4}\s+.+?\s+All rights reserved\.(?:\s*｜\s*(?:Internal Only|Confidential))?\s*$", re.I)
-CLASSIFICATION = re.compile(r"\s*｜\s*(?:Internal Only|Confidential)\s*$", re.I)  # フッターの末尾の秘密区分（資料名から build_slides.py の finish が足す）
+CLASSIFICATION = re.compile(r"\s*｜\s*(?:Internal Only|Confidential)\s*$", re.I)  # フッターの末尾の秘密区分（資料名から docs.py の finish が足す）
 
 
 def need_brand(copyright=BRAND_COPYRIGHT):
@@ -96,7 +96,7 @@ def theme_font(t):
     """テーマの表 t（スライドのテーマ・[docs.themes]）の本文の書体。書いていなければ FONT。和文を描けると確かめた書体（JP_FONTS）か、英数字の幅を測った
     欧文の書体（FONT_EM の DM Sans。和文は Google が別のゴシックで描く）でなければ止める（ほかの書体は、和文が別の書体になるか、描けない。deck_font も FONT に戻す）。"""
     if not isinstance(f := t.get("font", FONT), str) or f not in JP_FONTS | set(FONT_EM):
-        sys.exit(f"テーマの font {f!r} は、和文を描けると確かめた書体（brand.py の JP_FONTS）にも、字幅を測った欧文の書体（FONT_EM）にもない。build-slides の template_fonts.md から選ぶ")
+        sys.exit(f"テーマの font {f!r} は、和文を描けると確かめた書体（brand.py の JP_FONTS）にも、字幅を測った欧文の書体（FONT_EM）にもない。build-docs の template_fonts.md から選ぶ")
     return f
 
 
@@ -109,7 +109,7 @@ def theme_mono(t):
     return m.strip()
 
 
-ASSETS = Path(__file__).resolve().parents[1] / "assets"  # このスキルの使い回す画像（出どころは assets/README.md。持ち主は build-slides で、build-docs は写しを持つ）
+ASSETS = Path(__file__).resolve().parents[1] / "assets"  # このスキルの使い回す画像（出どころは assets/README.md。持ち主は build-docs で、build-docs は写しを持つ）
 
 
 def asset(path):

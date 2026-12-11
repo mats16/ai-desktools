@@ -27,17 +27,17 @@ RECIPES, RECIPE = "recipes", "RECIPE.md"  # ワークスペースの決まりの
 AGENTS_TEMPLATE = ("決まりの優先", "基本方針", "いい資料の考え方", "資料を作る・直すとき", "修正の指示", "調べもの", "社外秘と顧客の情報", "書き方", "フォルダの置き方")  # 2026-10-31 までの desk-init の AGENTS.md の節（## か ###。題を書き替えた写しにも残る）
 # スキルのあいだで同じ中身を持つスクリプト → 持ち主のスキル（2026-11-02 に lib/ をやめた）。直すのは持ち主だけで、ほかのスキルの scripts/ の同じ名前のファイルは写し
 # （tests/skills/check.py --sync が写し、同じ中身かを見る）。ledger.py は決まりの ID を持ち主のファイルでだけ数え、前の台帳の ../lib/<名前>.py を持ち主のファイルとして読む
-SHARED = {"desk.py": "desk-init", "gapi.py": "build-slides", "brand.py": "build-slides", "textlint.py": "build-slides", "sheet.py": "build-slides",
-          "notes.py": "build-slides", "wording.py": "build-slides", "ledger.py": "desk-feedback", "refs.py": "deck-workflow", "doctor.py": "desk-init"}
+SHARED = {"desk.py": "desk-init", "gapi.py": "build-docs", "brand.py": "build-docs", "textlint.py": "build-docs", "sheet.py": "deck-review",
+          "notes.py": "build-vids", "wording.py": "build-docs", "ledger.py": "desk-feedback", "doctor.py": "desk-init"}
 COPIES = {"desk-migrate/templates/drive_folders.md": "desk-init/templates/drive_folders.md",  # スクリプトでない写し（<スキル>/<パス> → 持ち主。フォルダなら中のファイルをみな）
-          "desk-migrate/templates/recipes/README.md": "desk-init/templates/recipes/README.md",
-          "build-docs/assets/gcp": "build-slides/assets/gcp"}  # build-docs の assets/README.md は自分のもの（build-slides の台帳を名前で指す）
+          "desk-migrate/templates/recipes/README.md": "desk-init/templates/recipes/README.md"}  # build-docs の assets/ は同スキルが持つ
+KUMU_VERSION = "0.7.0"  # 同梱するスキルの CLI。vendor/kumu/source.json と check.py で照合する
 STEPS = ("gather", "build")  # frontmatter の step の値。書かなければ、資料を作るどの作業でも開く（per_material: true は、資料ごとに選ぶ）
 TRIGGERS = {  # プラグインのファイル（<スキル>/<ファイル>）→ そのファイルの作業（その作業で開くレシピの種類）。make は step のないもの（資料を作るどの作業でも）。
     # 作る会話はこの表を読まない（スキルの md が、その作業でレシピを開くように書く）。ledger.py の --auto（消す項目が、その作業のファイルのどれにもあるか）と、migrate.py（前の paths を step にする）と、desk-dreaming の sessions.py（make のファイルを開いた会話を、作り方の表を開いたと数える）が使う
     "gather": ("deck-workflow/materials.md", "deck-workflow/start.md", "deck-review/prompt_sources.md", "customer-profile/*", "desk-crawl/*", "desk-research/*"),
-    "build": ("build-slides/*", "build-docs/*", "build-vids/*", "deck-design/slides.md", "deck-design/slides_patterns.md", "deck-design/docs.md", "deck-workflow/slides_steps.md", "deck-workflow/prompt_pages.md", "deck-workflow/reuse.md"),
-    "make": ("deck-workflow/*", "deck-writing/*", "deck-design/*", "deck-review/*", "desk-feedback/SKILL.md", "desk-feedback/routing.md", "build-slides/*", "build-docs/*", "build-vids/*")}
+    "build": ("kumu-slides/*", "kumu-slides-composers/*", "build-docs/*", "build-vids/*", "deck-design/slides.md", "deck-design/slides_patterns.md", "deck-design/docs.md", "deck-workflow/slides_steps.md", "deck-workflow/prompt_pages.md", "deck-workflow/reuse.md"),
+    "make": ("deck-workflow/*", "deck-writing/*", "deck-design/*", "deck-review/*", "desk-feedback/SKILL.md", "desk-feedback/routing.md", "kumu-slides/*", "kumu-slides-composers/*", "build-docs/*", "build-vids/*")}
 
 
 def loads(text, where):
@@ -489,9 +489,9 @@ def selftest():
             (r / f).write_text(t)
         assert [str(p.relative_to(r)) for p, _ in rules(ws)] == ["a/RECIPE.md", "s/c/RECIPE.md", "templates/RECIPE.md"] and rules(other) == []  # RECIPE.md だけ（description のないもの・資源・テンプレート・前の形の .md は入れない）
         assert [kind(m) for m in ({}, {"step": "gather"}, {"step": "build"}, {"step": "x"}, {"per_material": "true", "step": "build"})] == ["make", "gather", "build", "make", "material"]
-        assert copied("x/build-docs/assets/gcp/a.png") and not copied("/p/skills/build-docs/assets/README.md") and not copied("x/build-slides/assets/README.md")
-        assert copied("x/build-docs/scripts/gapi.py") and not copied("x/build-slides/scripts/gapi.py") and copied("x/deck-review/scripts/yomiyasu/scripts/yomiyasu_diff.py") and not copied("x/build-docs/scripts/docs.py")
-        assert triggers("deck-workflow/materials.md") == {"gather", "make"} and triggers("build-slides/pages.md") == {"build", "make"} and triggers("deck-review/SKILL.md") == {"make"}
+        assert not copied("x/build-docs/assets/gcp/a.png") and not copied("/p/skills/build-docs/assets/README.md") and not copied("x/build-slides/assets/README.md")
+        assert copied("x/deck-workflow/scripts/gapi.py") and not copied("x/build-docs/scripts/gapi.py") and copied("x/deck-review/scripts/yomiyasu/scripts/yomiyasu_diff.py") and not copied("x/build-docs/scripts/docs.py")
+        assert triggers("deck-workflow/materials.md") == {"gather", "make"} and triggers("kumu-slides/references/authoring.md") == {"build", "make"} and triggers("deck-review/SKILL.md") == {"make"}
         assert triggers("deck-review/prompt_sources.md") == {"gather", "make"}
         assert triggers("customer-profile/SKILL.md") == {"gather"} and triggers("desk-init/doctor.md") == set()  # 資料づくりの外の作業では、step のないものは開かない
         for f, t in (("cxo/RECIPE.md", "---\ndescription: CxO に提案するとき\nper_material: true\naudience: [顧客向け]\n---\n"), ("tools/RECIPE.md", "---\ndescription: 社内の道具\nstep: gather\n---\n"),
