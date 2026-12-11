@@ -30,7 +30,7 @@ def kumu_files(vendor=KUMU):
              f"First check `~/.kumu/versions/{version}/kumu --version`; reuse it if it reports exactly {version}. Otherwise install into that version-specific folder:\n\n"
              "```sh\n(\n  kumu_installer=$(mktemp) || exit\n  trap 'rm -f \"$kumu_installer\"' EXIT\n"
              f"  curl -fsSL -o \"$kumu_installer\" https://github.com/mats16/kumu/releases/download/v{version}/install.sh &&\n"
-             f"    KUMU_VERSION={version} KUMU_INSTALL_DIR=\"$HOME/.kumu/versions/{version}\" sh \"$kumu_installer\"\n)\n```\n\n"
+             f"    KUMU_DOWNLOAD_URL= KUMU_VERSION={version} KUMU_INSTALL_DIR=\"$HOME/.kumu/versions/{version}\" sh \"$kumu_installer\"\n)\n```\n\n"
              f"The installer selects the host's native binary and checks SHA256SUMS. Check `~/.kumu/versions/{version}/kumu --version` after installation, "
              f"then use that absolute executable path instead of `kumu` for every command. No Node, Bun or Python package install is needed. "
              "If the host is unsupported or the download fails, report the error instead of silently switching versions or package registries. "
@@ -323,6 +323,8 @@ def problems(skills=SKILLS):
 
 
 def selftest():
+    import os, subprocess
+
     with tempfile.TemporaryDirectory() as tmp:
         target = Path(tmp)
         for key, data in kumu_files().items():
@@ -334,8 +336,18 @@ def selftest():
         version = json.loads((KUMU / "source.json").read_text())["version"]
         notice = p.read_text().split("## Bundled CLI version", 1)[1].split("\n# ", 1)[0]
         assert "preserve it" in notice and f"releases/download/v{version}/install.sh" in notice
-        assert f'KUMU_VERSION={version} KUMU_INSTALL_DIR="$HOME/.kumu/versions/{version}"' in notice
+        assert f'KUMU_DOWNLOAD_URL= KUMU_VERSION={version} KUMU_INSTALL_DIR="$HOME/.kumu/versions/{version}"' in notice
         assert "uvx" not in notice and "npx" not in notice and "SHA256SUMS" in notice
+        installer = target / "record installer.sh"
+        installer.write_text('printf "%s\\n" "$KUMU_DOWNLOAD_URL" "$KUMU_VERSION" "$KUMU_INSTALL_DIR"\n')
+        env = dict(os.environ, HOME=str(target), kumu_installer=str(installer),
+                   KUMU_DOWNLOAD_URL="https://example.invalid/v0.6.0", KUMU_VERSION="0.6.0", KUMU_INSTALL_DIR="elsewhere")
+        command = next(line.strip() for line in notice.splitlines() if 'sh "$kumu_installer"' in line)
+        for override in ("", "https://example.invalid/v0.6.0"):
+            env["KUMU_DOWNLOAD_URL"] = override
+            result = subprocess.run(["sh", "-c", command], env=env, capture_output=True, text=True, check=True)
+            assert result.stdout.splitlines() == ["", version, str(target / ".kumu" / "versions" / version)]
+            assert env["KUMU_DOWNLOAD_URL"] == override
         p.write_bytes(p.read_bytes() + b"changed")
         assert len(kumu_problems(target)) == 1
         p.unlink()

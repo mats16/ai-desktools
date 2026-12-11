@@ -13,7 +13,7 @@ This skill is bundled from kumu v0.7.0. Before following any commands, check `ku
   kumu_installer=$(mktemp) || exit
   trap 'rm -f "$kumu_installer"' EXIT
   curl -fsSL -o "$kumu_installer" https://github.com/mats16/kumu/releases/download/v0.7.0/install.sh &&
-    KUMU_VERSION=0.7.0 KUMU_INSTALL_DIR="$HOME/.kumu/versions/0.7.0" sh "$kumu_installer"
+    KUMU_DOWNLOAD_URL= KUMU_VERSION=0.7.0 KUMU_INSTALL_DIR="$HOME/.kumu/versions/0.7.0" sh "$kumu_installer"
 )
 ```
 
