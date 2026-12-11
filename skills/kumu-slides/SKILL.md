@@ -6,7 +6,18 @@ description: >-
 
 ## Bundled CLI version
 
-This skill is bundled from kumu v0.7.0. Before following any commands, check `kumu --version`. Use it only if it reports exactly 0.7.0. If it is missing, install that version using the tools described in references/install.md (for example `uv tool install kumu==0.7.0`). If another version is installed, preserve it and use `uvx --from kumu==0.7.0 kumu`, `npx -y -p @mats16/kumu@0.7.0 kumu`, or `bunx --bun -p @mats16/kumu@0.7.0 kumu` instead of `kumu` for every command. If the package registries do not have 0.7.0 yet, install the standalone binary of that release into its own folder, without touching another installed kumu: download `https://github.com/mats16/kumu/releases/download/v0.7.0/install.sh` and run it with `KUMU_VERSION=0.7.0 KUMU_INSTALL_DIR=~/.kumu/versions/0.7.0`, then use `~/.kumu/versions/0.7.0/kumu` instead of `kumu`. Do not install extra skill copies with `kumu skills`; these skills are already bundled.
+This skill is bundled from kumu v0.7.0. Before following any commands, check `kumu --version`. Use it only if it reports exactly 0.7.0. If it is missing or differs, preserve it and use the native binary from the pinned GitHub Release. Package registries can lag behind releases, so use this installer before the upstream package-manager examples. First check `~/.kumu/versions/0.7.0/kumu --version`; reuse it if it reports exactly 0.7.0. Otherwise install into that version-specific folder:
+
+```sh
+(
+  kumu_installer=$(mktemp) || exit
+  trap 'rm -f "$kumu_installer"' EXIT
+  curl -fsSL -o "$kumu_installer" https://github.com/mats16/kumu/releases/download/v0.7.0/install.sh &&
+    KUMU_VERSION=0.7.0 KUMU_INSTALL_DIR="$HOME/.kumu/versions/0.7.0" sh "$kumu_installer"
+)
+```
+
+The installer selects the host's native binary and checks SHA256SUMS. Check `~/.kumu/versions/0.7.0/kumu --version` after installation, then use that absolute executable path instead of `kumu` for every command. No Node, Bun or Python package install is needed. If the host is unsupported or the download fails, report the error instead of silently switching versions or package registries. See references/install.md for platform support and settings. Do not install extra skill copies with `kumu skills`; these skills are already bundled.
 
 
 # Building slides from declarative JSON (kumu)

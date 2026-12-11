@@ -25,14 +25,16 @@ def kumu_files(vendor=KUMU):
     meta = json.loads((vendor / "source.json").read_text())
     version = meta["version"]
     setup = (f"## Bundled CLI version\n\nThis skill is bundled from kumu v{version}. Before following any commands, check `kumu --version`. "
-             f"Use it only if it reports exactly {version}. If it is missing, install that version using the tools described in references/install.md "
-             f"(for example `uv tool install kumu=={version}`). If another version is installed, preserve it and use "
-             f"`uvx --from kumu=={version} kumu`, `npx -y -p @mats16/kumu@{version} kumu`, or "
-             f"`bunx --bun -p @mats16/kumu@{version} kumu` instead of `kumu` for every command. "
-             f"If the package registries do not have {version} yet, install the standalone binary of that release into its own folder, without touching another installed kumu: "
-             f"download `https://github.com/mats16/kumu/releases/download/v{version}/install.sh` and run it with `KUMU_VERSION={version} KUMU_INSTALL_DIR=~/.kumu/versions/{version}`, "
-             f"then use `~/.kumu/versions/{version}/kumu` instead of `kumu`. "
-             "Do not install extra skill copies with `kumu skills`; these skills are already bundled.\n\n")
+             f"Use it only if it reports exactly {version}. If it is missing or differs, preserve it and use the native binary from the pinned GitHub Release. "
+             "Package registries can lag behind releases, so use this installer before the upstream package-manager examples. "
+             f"First check `~/.kumu/versions/{version}/kumu --version`; reuse it if it reports exactly {version}. Otherwise install into that version-specific folder:\n\n"
+             "```sh\n(\n  kumu_installer=$(mktemp) || exit\n  trap 'rm -f \"$kumu_installer\"' EXIT\n"
+             f"  curl -fsSL -o \"$kumu_installer\" https://github.com/mats16/kumu/releases/download/v{version}/install.sh &&\n"
+             f"    KUMU_VERSION={version} KUMU_INSTALL_DIR=\"$HOME/.kumu/versions/{version}\" sh \"$kumu_installer\"\n)\n```\n\n"
+             f"The installer selects the host's native binary and checks SHA256SUMS. Check `~/.kumu/versions/{version}/kumu --version` after installation, "
+             f"then use that absolute executable path instead of `kumu` for every command. No Node, Bun or Python package install is needed. "
+             "If the host is unsupported or the download fails, report the error instead of silently switching versions or package registries. "
+             "See references/install.md for platform support and settings. Do not install extra skill copies with `kumu skills`; these skills are already bundled.\n\n")
     out = {}
     for name in KUMU_SKILLS:
         for f in (vendor / name).rglob("*"):
@@ -330,7 +332,10 @@ def selftest():
         assert kumu_problems(target) == []
         p = target / "kumu-slides" / "SKILL.md"
         version = json.loads((KUMU / "source.json").read_text())["version"]
-        assert version in p.read_text() and "preserve it" in p.read_text() and f"uvx --from kumu=={version} kumu" in p.read_text()
+        notice = p.read_text().split("## Bundled CLI version", 1)[1].split("\n# ", 1)[0]
+        assert "preserve it" in notice and f"releases/download/v{version}/install.sh" in notice
+        assert f'KUMU_VERSION={version} KUMU_INSTALL_DIR="$HOME/.kumu/versions/{version}"' in notice
+        assert "uvx" not in notice and "npx" not in notice and "SHA256SUMS" in notice
         p.write_bytes(p.read_bytes() + b"changed")
         assert len(kumu_problems(target)) == 1
         p.unlink()

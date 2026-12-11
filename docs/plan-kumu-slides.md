@@ -13,8 +13,8 @@
 ## 2. 形
 
 - **kumu のスキルを同梱する。** 動作を確かめるあいだは、desk-tools を入れるだけでスライドを作れるようにする。あとで kumu のリポジトリをプラグイン・パッケージにして配る形（同梱しない形）に移ることもある。
-- **バイナリは入れておかない。** `kumu-slides` の `references/install.md` に従い、エージェントが環境にある道具（uv・pipx・npm・Bun・スタンドアロンのインストーラー）を選んで自分で入れる。既存のインストールを変えずに動かす場合は `uvx --from kumu==0.5.1 kumu` などを使う。
-- **スキルと CLI のバージョンをそろえる。** 同梱するスキルはリリースのタグに固定するので、エージェントが使う CLI もそのバージョンにする。すでに別のバージョンの kumu が入っていても上書きせず、そのバージョンを指定して動かす（`uvx kumu==<バージョン>` など）。この案内は kumu のスキルの中に書く（§4 の段取り 0）。
+- **バイナリは入れておかない。** `kumu-slides` の `references/install.md` に従い、エージェントが GitHub Release のネイティブバイナリを、対応バージョン専用のフォルダに自分で入れる。パッケージ配布の反映を待たずに使え、既存の別バージョンも上書きしない。
+- **スキルと CLI のバージョンをそろえる。** 同梱するスキルはリリースのタグに固定するので、エージェントが使う CLI もそのバージョンにする。すでに別のバージョンの kumu が入っていても上書きせず、`~/.kumu/versions/<バージョン>/kumu` を使う。この案内は kumu のスキルの中に書く（§4 の段取り 0）。
 - **取り込み方は yomiyasu と同じ。** kumu の `skills/` を、リリースのタグで `vendor/kumu/` に `git subtree --squash` で入れる。`tests/skills/check.py --sync` が `vendor/kumu/kumu-slides` と `vendor/kumu/kumu-slides-composers` を `skills/` の下にそのまま写し、`check.py` は写しが `vendor/` と同じかを見る。中は直さない。直したいことは kumu に出す（§6）。
 - **入れるのは `kumu-slides` と `kumu-slides-composers` だけ。** `kumu-docs` は入れず、文書は `build-docs` のまま（§7）。
 - **`build-slides` はなくす。** 呼ぶ側は `kumu-slides` を名前で呼ぶ。古いビルダーの記録（`wording.json` のスライドの分、`shots.json`、組んだリビジョンの印）を求める箇所も一緒になくす（§3・§4）。

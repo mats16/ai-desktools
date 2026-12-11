@@ -4,7 +4,7 @@ Open `kumu-slides` for authoring, component examples, lint, local rendering, the
 
 ## Setup and shared settings
 
-The bundled skills require kumu 0.7.0. Their setup notice explains how to install that version on demand or run it without replacing an existing version. Apply the same command prefix to every command below. Do not run `kumu skills` to install another copy of already bundled skills.
+The bundled skills require kumu 0.7.0. Their setup notice uses the pinned GitHub Release's native binary, installed on demand in a version-specific folder without replacing an existing version. Package registries may lag behind releases. Reuse a matching executable; otherwise follow that native installer. Apply the same executable path to every command below. Do not run `kumu skills` to install another copy of already bundled skills.
 
 Use `desk.py` to find the workspace. kumu does not read `desk.toml`. Reuse known `[brand] copyright` and `company` values with `KUMU_COPYRIGHT` and `KUMU_COMPANY`, or put them in a company theme. Export `[google] quota_project` as `GOOGLE_CLOUD_QUOTA_PROJECT` when needed. Use a token or ADC as described by kumu. Unity Catalog connections are outside this slide migration.
 

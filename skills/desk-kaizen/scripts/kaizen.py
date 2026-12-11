@@ -133,9 +133,20 @@ def start(w):
 
 
 def kumu_command(plugin):
-    """比べるリポジトリが同梱したスキルの CLI を使う。既存のインストールは変えない。"""
+    """対応バージョンの実行ファイルを使う。導入はスキルのネイティブバイナリの案内に任せる。"""
     meta = json.loads((plugin / "vendor" / "kumu" / "source.json").read_text())
-    return ["uvx", "--from", f"kumu=={meta['version']}", "kumu"]
+    version = meta["version"]
+    pinned = Path.home() / ".kumu" / "versions" / version / "kumu"
+    for executable in (str(pinned) if pinned.is_file() else None, shutil.which("kumu")):
+        if not executable:
+            continue
+        try:
+            r = subprocess.run([executable, "--version"], capture_output=True, text=True, timeout=10)
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if r.returncode == 0 and r.stdout.strip().removeprefix("kumu ") == version:
+            return [executable]
+    sys.exit(f"kumu {version} がない。kumu-slides の導入手順で GitHub Release のネイティブバイナリを {pinned.parent} に入れてから回し直す（既存の別バージョンは上書きしない）")
 
 
 def kumu_env():
@@ -941,30 +952,54 @@ def selftest():
         plugin = Path(d)
         (plugin / "vendor/kumu").mkdir(parents=True)
         (plugin / "vendor/kumu/source.json").write_text('{"version":"0.5.1"}')
-        assert kumu_command(plugin) == ["uvx", "--from", "kumu==0.5.1", "kumu"]
-        (plugin / "themes/slides").mkdir(parents=True)
-        (plugin / "assets").mkdir()
-        cfg = {"brand": {"copyright": "© Test", "company": "Test"}, "google": {"quota_project": "test-project"}}
-        with patch.object(gapi, "config", return_value=cfg), patch.object(gapi, "workspace", return_value=plugin), patch.dict(os.environ, {}, clear=True):
-            expected = {"KUMU_COPYRIGHT": "© Test", "KUMU_COMPANY": "Test", "GOOGLE_CLOUD_QUOTA_PROJECT": "test-project", "KUMU_THEME_DIR": str(plugin / "themes/slides"), "KUMU_ASSETS": str(plugin / "assets")}
-            assert kumu_env() == expected
-            with patch(__name__ + ".sh", return_value=SimpleNamespace(returncode=0, stdout='{"diagnostics":[]}')) as run:
-                kumu_lint(plugin, plugin)
-                assert run.call_args.kwargs["env"] == expected
-            with patch.dict(os.environ, {"KUMU_COPYRIGHT": "© Override", "GOOGLE_CLOUD_QUOTA_PROJECT": "override"}):
-                assert kumu_env() == expected | {"KUMU_COPYRIGHT": "© Override", "GOOGLE_CLOUD_QUOTA_PROJECT": "override"}
-            with patch.object(gapi, "config", return_value={}):
-                assert "KUMU_COPYRIGHT" not in kumu_env()
-        with patch(__name__ + ".sh", return_value=SimpleNamespace(returncode=0, stdout='{"diagnostics":[]}')) as run:
-            assert "要修正: 0" in kumu_lint(plugin, plugin, "test")
-            assert run.call_args.args[-2:] == ("--presentation", "test")
-        for output, rc in (("{}", 0), ('{"diagnostics":[]}', 1), ('{"diagnostics":[{}]}', 0), ('{"diagnostics":null}', 0), ("error", 2)):
-            with patch(__name__ + ".sh", return_value=SimpleNamespace(returncode=rc, stdout=output)):
+        pinned = plugin / ".kumu/versions/0.5.1/kumu"
+        pinned.parent.mkdir(parents=True)
+        pinned.touch()
+        with patch.object(Path, "home", return_value=plugin), patch.object(shutil, "which", return_value="/test/kumu"):
+            with patch.object(subprocess, "run", return_value=SimpleNamespace(returncode=0, stdout="0.5.1")) as run:
+                assert kumu_command(plugin) == [str(pinned)]
+                assert run.call_args.args[0] == [str(pinned), "--version"]
+            with patch.object(subprocess, "run", side_effect=[SimpleNamespace(returncode=0, stdout="9.9.9"), SimpleNamespace(returncode=0, stdout="kumu 0.5.1")]):
+                assert kumu_command(plugin) == ["/test/kumu"]
+            for result in (SimpleNamespace(returncode=0, stdout="9.9.9"), SimpleNamespace(returncode=1, stdout="0.5.1"), OSError("missing"), subprocess.TimeoutExpired("kumu", 10)):
+                with patch.object(subprocess, "run", **({"side_effect": result} if isinstance(result, Exception) else {"return_value": result})):
+                    try:
+                        kumu_command(plugin)
+                        raise AssertionError("未導入・不一致を通した")
+                    except SystemExit as e:
+                        assert "ネイティブバイナリ" in str(e)
+            pinned.unlink()
+            with patch.object(shutil, "which", return_value=None), patch.object(subprocess, "run") as run:
                 try:
-                    kumu_lint(plugin, plugin)
-                    raise AssertionError("失敗を成功にした")
+                    kumu_command(plugin)
+                    raise AssertionError("未導入を通した")
                 except SystemExit:
                     pass
+                run.assert_not_called()
+        with patch(__name__ + ".kumu_command", return_value=["/test/kumu"]):
+            (plugin / "themes/slides").mkdir(parents=True)
+            (plugin / "assets").mkdir()
+            cfg = {"brand": {"copyright": "© Test", "company": "Test"}, "google": {"quota_project": "test-project"}}
+            with patch.object(gapi, "config", return_value=cfg), patch.object(gapi, "workspace", return_value=plugin), patch.dict(os.environ, {}, clear=True):
+                expected = {"KUMU_COPYRIGHT": "© Test", "KUMU_COMPANY": "Test", "GOOGLE_CLOUD_QUOTA_PROJECT": "test-project", "KUMU_THEME_DIR": str(plugin / "themes/slides"), "KUMU_ASSETS": str(plugin / "assets")}
+                assert kumu_env() == expected
+                with patch(__name__ + ".sh", return_value=SimpleNamespace(returncode=0, stdout='{"diagnostics":[]}')) as run:
+                    kumu_lint(plugin, plugin)
+                    assert run.call_args.kwargs["env"] == expected
+                with patch.dict(os.environ, {"KUMU_COPYRIGHT": "© Override", "GOOGLE_CLOUD_QUOTA_PROJECT": "override"}):
+                    assert kumu_env() == expected | {"KUMU_COPYRIGHT": "© Override", "GOOGLE_CLOUD_QUOTA_PROJECT": "override"}
+                with patch.object(gapi, "config", return_value={}):
+                    assert "KUMU_COPYRIGHT" not in kumu_env()
+            with patch(__name__ + ".sh", return_value=SimpleNamespace(returncode=0, stdout='{"diagnostics":[]}')) as run:
+                assert "要修正: 0" in kumu_lint(plugin, plugin, "test")
+                assert run.call_args.args[-2:] == ("--presentation", "test")
+            for output, rc in (("{}", 0), ('{"diagnostics":[]}', 1), ('{"diagnostics":[{}]}', 0), ('{"diagnostics":null}', 0), ("error", 2)):
+                with patch(__name__ + ".sh", return_value=SimpleNamespace(returncode=rc, stdout=output)):
+                    try:
+                        kumu_lint(plugin, plugin)
+                        raise AssertionError("失敗を成功にした")
+                    except SystemExit:
+                        pass
     shots_selftest()
     print("selftest ok")
 
