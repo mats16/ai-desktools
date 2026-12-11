@@ -1,0 +1,10 @@
+{"apiVersion": "slides/v1", "kind": "page",
+ "kicker": "これから", "title": "取り込み・整形・集計を 1 本の流れにする",
+ "lead": "手で回していた 3 つの作業を、毎朝の定時に続けて回す",
+ "body": [
+  {"type": "row", "arrows": true, "items": [
+    {"type": "card", "num": 1, "title": "取り込む", "text": "届いたままの形で残す"},
+    {"type": "card", "num": 2, "title": "整える", "text": "- 型をそろえる\n- 重複を外す"},
+    {"type": "card", "num": 3, "title": "集計する", "text": "毎朝 7 時に更新する"}]}],
+ "takeaway": "人の手を通るのは、最後の確かめだけ",
+ "speakerNotes": "左から順に説明する。整える段で重複を外すのがいちばん効く。"}

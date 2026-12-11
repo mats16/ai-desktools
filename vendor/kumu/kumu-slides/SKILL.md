@@ -1,0 +1,149 @@
+---
+name: kumu-slides
+description: >-
+  Write slide decks as declarative JSON (slides/v1) with the kumu CLI - lint the JSON and look at every page rendered from SVG to WebP until it reads well. Separately, publish a finished deck.json to Google Slides and check the pages Google draws. Use when asked to make or revise slides or a presentation 「スライドを作って」「このページを直して」「見た目を確かめて」, when a folder has deck.json with "apiVersion": "slides/v1", when asked to put a finished deck on Google Slides 「Google Slides に公開して」「Google で組んで」「Google の見た目を確かめて」, when choosing or using an existing composer such as sharp, or when showing decks in a web page or app with @mats16/kumu/viewer 「Web ページにスライドを埋め込みたい」「ブラウザーで JSON から組みたい」. Creating or customizing reusable composer.ts rules belongs to kumu-slides-composers. Unbounded whiteboards and mind maps (canvas/v1) belong to kumu-canvas.
+---
+
+# Building slides from declarative JSON (kumu)
+
+Write each page as JSON, then render it locally with `kumu` to check it. kumu decides positions, sizes, line breaks and colors, so the JSON only says what to show and with which component.
+
+This skill covers four separate tasks:
+
+- **Build the slides**: write the JSON, then finish it with lint and by looking at the WebP images rendered from SVG. The steps under "Build the slides" below are all this task needs.
+- **Publish to Google Slides**: only when the user asks, build the finished deck.json into Google Slides and check the images Google draws. See [references/google-slides.md](references/google-slides.md).
+- **Show decks in a web page or app**: only when the user is building one, use the frontend library (`@mats16/kumu/viewer` and `@mats16/kumu/compile`) instead of the CLI. See [references/frontend.md](references/frontend.md).
+- **Make a theme from an existing Google Slides deck**: only when the user wants decks that look like a company deck, read it with `kumu inspect` and write a theme file (colors, font, cover and section decorations). See [references/theme-from-deck.md](references/theme-from-deck.md).
+
+## Theme, composer, or page change
+
+Tell themes and composers apart by what changes:
+
+- **Theme (`theme` / `theme_name` / `theme_file` in deck.json)**: assets that change when the **brand or company** changes — colors, fonts, copyright, logo cover/layouts, `cornerRadius` (when boxes are rounded), and standard `badgeSlot`.
+  Shared theme folders (`--theme-dir` / `KUMU_THEME_DIR`) allow reuse by name but need the same search settings for each command. A bundled file path (`"theme_file": "./theme.json"`) travels with the deck; an inline object keeps one deck self-contained but duplicates values when reused. [Theme forms and paths](references/themes.md).
+- **Composer (`--composer`)**: composition rules that can change under the **same brand** — square vs. rounded boxes, custom components, corner chapter-number kicker tabs, corner badges, and which lint warnings to silence (`quiet`).
+
+| The request | Where it goes |
+|---|---|
+| Choose or use an existing composer; angular look for every deck (「うちの資料は全部角張った見た目にして」) | `kumu-slides`: pass `--composer default` (rounded), `--composer sharp` (angular), or the existing module; no new file needed |
+| Change a composition default across decks (「sharp のままカードの字だけ大きく」) | [kumu-slides-composers](../kumu-slides-composers/SKILL.md): override `components.*.expand` or `page.expand`, inheriting the closest composer |
+| Add a reusable team or company component (a callout, a titled panel, a numbered step) | [kumu-slides-composers](../kumu-slides-composers/SKILL.md): a new component type with `schema` and `expand` |
+| Change this page or this deck only (「このページの箱だけ四角に」「左上に章番号を出して」 on one page) | `kumu-slides`: write the keys on those pages |
+| Brand assets: colors, fonts, template, logo (「ブランドの色にして」) | The theme (`theme` / `theme_name` / `theme_file` in deck.json). A composer does not change theme assets |
+| Vague or missing scope (「デザインを変えて」「箱を四角にしたい」) | Ask: this page only, or every deck from now on? Do not create a composer unasked |
+| Which components exist (「使える部品を教えて」) | `kumu schema --brief` with the active composer, and `kumu-slides` `references/components.md` |
+
+## Setup: install kumu
+
+```sh
+kumu --version
+```
+
+If the command is not found, install it by following [references/install.md](references/install.md) (also covers PATH fixes, version pinning and running without installing). Every command in this skill is written as `kumu`.
+
+Local rendering (`render`, `html`, `live`, `compare`) downloads missing fonts from Google Fonts into `~/.kumu/cache/fonts` and caches Iconify PNGs in `~/.kumu/cache/icons`. Cached fonts and icons work offline; missing fonts stop rendering. Other remote images are fetched each time. `html` embeds the fonts in the file; the `live` page does not embed them and its browser loads them from Google Fonts (line breaks still come from the cached font files), so offline it draws with fallback fonts.
+
+`KUMU_HOME` changes the root (default `~/.kumu`); relative paths resolve from the working directory. The font cache is fixed at `$KUMU_HOME/cache/fonts`. Delete `~/.kumu/cache` (or `$KUMU_HOME/cache` for a custom root) to clear caches; the next use downloads them again. Deleting `cache/icons` also fetches updated Iconify artwork. Thumbnail pacing state stays in `state/`; persistent user settings live in `config.json`, outside `cache/` (see [user settings](references/install.md#user-settings)).
+
+Every compiling command (`lint`, `requests`, `render`, `html`, `variants`, `live`, `new`, `plan`, `build`, `compare`) takes the copyright notice shown at the bottom left of each page (`--copyright "© 2026 Example, Inc. All rights reserved."`, the `KUMU_COPYRIGHT` environment variable, or `copyright` in config.json). Ask the user if the value is not already configured. Do not guess it.
+
+The cover company name comes from `--company`, `KUMU_COMPANY` or `company` in config.json, in that order. Keep the same resolved value for local lint/render and Google new/plan/build/compare; without a value it defaults to empty and is not read back from an existing deck. Configuration persists across shells; an exported variable remains in that shell and its children; a flag applies to one command.
+
+A theme file can also set `"copyright"` and `"company"`. Both are optional. Write them only when every deck built with that theme must show a fixed notice or company name, such as a theme made for one company. They override the corresponding flags, environment variables and config.json values. The built-in themes (`blue`, `navy`, `white`) set neither, so pass the values on the command line as above. When the theme file in use sets `copyright`, you do not need to ask the user for it.
+
+## Build the slides
+
+Copy this checklist and check off each step as you go.
+
+```
+- [ ] 1. Decide what the deck says and the order of pages (one message per page)
+- [ ] 2. Write deck.json and the page JSON files
+- [ ] 3. Fix what lint reports (until there are 0 errors)
+- [ ] 4. Render to WebP and look at every page (after a fix, go back to 3)
+```
+
+### 1. Decide the order of pages
+
+- Each page says one thing. The title is a short sentence stating that page's conclusion (not 「現状」 but 「集計を待つ時間が半分になった」).
+- The first page is a cover (`type: "cover"`). Past 12 pages, mark each chapter transition with a divider (`type: "divider"`) or a spotlight on the next agenda item (see [authoring.md](references/authoring.md#when-to-use-spotlight-pages)). Lint infers chapter boundaries from layouts and backgrounds, so agenda spotlights can still receive `structure/no-divider`. When the spotlights already mark the chapter transitions, keep them and record the reason in `deck.json`'s `suppress` (or explain the retained warning to the user).
+- Plan spotlight pages (`type: "spotlight"`) together with the page order. They darken a page except the part you name, which leads the audience's eye without a pointer but loses force with each use. What they do and cost, and examples: [references/authoring.md](references/authoring.md#when-to-use-spotlight-pages).
+- You may show the page order to the user before writing JSON (the longer the deck, the more it pays to agree first).
+- To review the flow of a deck that already exists (where the dividers fall, whether every title states a conclusion, whether kickers use the same words), run `kumu pages deck.json --brief`: one line per page with the number, type, file, kicker (`num` for a divider) and title. It reads only the JSON (no fonts, images or Google), so it is fast. Without `--brief` it prints JSON with `lead` and `takeaway` too.
+- Sources and claims go in a ledger file (`references.json`, `references/v1`) that needs no deck, so it can be written while the sources are read and checked with `kumu lint references.json` before pages exist; the deck reads it with `references_file`. To check claims against their sources in a deck, run `kumu refs-dump deck.json`: one Markdown dump with each fact (claim, `basis` sources and note, the pages that list it), each source (the facts and pages that rely on it) and each page's JSON as written, notes included. It reads only the JSON; deciding whether a source supports a claim is left to the reader. Details: [authoring.md](references/authoring.md#checking-facts-against-sources-kumu-refs-dump). To find sources and facts written in earlier ledgers, run `kumu refs-search <words> <folder>…`: one line per source document (the same URL or Google file ID merged, newest `checkedAt` first, with every ledger and ID that holds it) and one line per fact; it reads ledgers only, not page text ([authoring.md](references/authoring.md#finding-sources-and-facts-used-before-kumu-refs-search)).
+
+### 2. Write the JSON
+
+Put one page in each file and list them in order in `pages` of `deck.json`. Every file uses `slides/v1` (colors are written by role).
+
+```json
+{"apiVersion": "slides/v1", "kind": "deck", "name": "データ基盤の見直し", "theme_name": "white",
+ "pages": ["01-cover.json", "02-flow.json"]}
+```
+
+```json
+{"apiVersion": "slides/v1", "kind": "page",
+ "kicker": "これから", "title": "取り込み・整形・集計を 1 本の流れにする",
+ "body": [{"type": "row", "arrows": true, "items": [
+   {"type": "card", "num": 1, "title": "取り込む", "text": "届いたままの形で残す"},
+   {"type": "card", "num": 2, "title": "整える", "text": "- 型をそろえる\n- 重複を外す"}]}]}
+```
+
+- Choosing components, markup, images and icons, and common mistakes: [references/authoring.md](references/authoring.md).
+- Every page type and component with its keys, an example, and an image of a rendered page: [references/components.md](references/components.md). Before using a component for the first time in a deck, open its image to see how it looks.
+- For what each key means and its allowed values, print `kumu schema --brief` when you need it (it matches the installed version; do not write keys from memory).
+- If the workspace builds with a composer (a built-in composer such as `--composer sharp`, or a `composer.ts` passed as `--composer ./composer.ts`), pass the same `--composer` to every compiling command (`lint`, `requests`, `render`, `html`, `variants`, `live`, `new`, `plan`, `build`, `compare`, and `schema`) or set `KUMU_COMPOSER` in the workflow shell or `composer` in config.json. `pages`, `thumbnails` and `inspect` do not take build options and stop if you pass one; environment variables never stop them. Read any components a composer adds with `kumu schema --brief --composer <path>`. `--composer` takes a built-in name or a `.ts`/`.mjs`/`.js` module, never a JSON file.
+- A 4-page sample that passes as is: [examples/minimal/](examples/minimal/). A page that uses each component: [examples/gallery/](examples/gallery/) (copy the closest page and change its content).
+
+### 3. Fix what lint reports
+
+```sh
+kumu lint deck.json --copyright "…"
+```
+
+- Read `diagnostics` in the output. If there is any `severity: "error"`, the exit code is 1. Exit code 2 (from any command) means the command itself could not run (wrong arguments, a missing file, fonts or Google): fix the command as the error says, not the deck. What each rule checks and every field of a finding: [references/lint.md](references/lint.md). Always fix errors. A warn may stay if there is a reason, but tell the user which ones you left.
+- `where` (for example `02-flow.json.body[0].items[1]`) is the place to fix. A diagnostic about the whole deck may list only page numbers (`p2, p4, …`); `kumu pages deck.json` maps each `page` to its `file` (relative to the real directory containing deck.json when possible, otherwise absolute (for example, across Windows drives); nested decks expanded) and `title`. In Node, resolve a listed file with `resolve(realpathSync.native(dirname(resolve(deckPath))), page.file)`, which handles both relative and absolute paths. `estimate: true` means a prediction, so confirm it in the images of step 4.
+- After fixing one page, look at that page only: `kumu lint deck.json --copyright "…" --pages 3 --brief`. `--pages` (1-based, comma-separated, as in render) still checks the whole deck but prints only those pages plus deck-wide diagnostics (`page: 0`, shown as `deck`); the exit code is 1 only if an error remains among them, and errors on other pages are counted in one line on stderr (`ほかのページに error が 2 件（p7, p12）`). `--brief` prints one diagnostic per line (`page severity rule where message`, `-` for no `where`) instead of JSON. Run lint once without `--pages` before handing the deck back.
+- If the JSON itself is wrong, the command stops with a Japanese error before any diagnostics (`<file>.body[0]（row）: 知らないキー h（書けるもの: …）`; for a near miss it adds `近いもの: <key>`). It names the place and the allowed values; fix it to match.
+
+### 4. Render to WebP and look
+
+```sh
+kumu render deck.json --copyright "…" --out render --changed     # render/p-01.webp … drawn from SVG (800×450)
+# {"rendered": ["/abs/path/render/p-01.webp", …], "unchanged": [], "removed": []}
+kumu render deck.json --copyright "…" --pages 2 --size large --out render-large   # details at 1600×900
+```
+
+`--out <folder>` is required. Choose a separate folder for each deck and reuse it when rendering that deck again: sharing a folder can overwrite another deck's images, and `--changed` can delete them. The paths it returns are absolute: open each with your image viewer (for example the Read tool). Do not use `--base64` to look at pages: it prints the images as base64 text, which you cannot see as images; it is only for passing images on as content blocks (an MCP or SDK tool).
+
+**On the initial visual review, open every page in `rendered` and `unchanged` one at a time and look at it.** The cache records rendering, not inspection; an existing folder may return every page in `unchanged`. lint only reads positions and lines, so problems such as too much space, crowding, or a page that does not get its point across show only in the images. The checklist for what to look at is in [references/visual-review.md](references/visual-review.md).
+
+After checking every baseline page, fix the JSON, go back to step 3 and repeat until both lint and the images pass. Run the same `render … --out render --changed` again and inspect the images in `rendered`. Use this shorter pass only when the other pages' current images have already been inspected; otherwise include those pages from `unchanged` too. A page that moved to a new number (you added or removed a page before it) is drawn again under its new name and listed in `rendered`. When the deck has fewer pages, the leftover images kumu drew are deleted and listed in `removed`. With `--pages`, an unselected page keeps its old filename if padding changes, until that page is rendered under its new name. kumu keeps what it drew in `render/.kumu-render.json` (every `--out` render writes it); if that file is missing or broken, every page is drawn. Changing `--size`, the fonts or the kumu version also draws every page, so render other sizes into another folder. Without `--changed`, every page is drawn and `unchanged` and `removed` are empty. `--changed` cannot be combined with `--base64`; with `--pages`, only the chosen pages that changed are drawn.
+
+If the user wants to page through the deck themselves, give them `kumu html deck.json --copyright "…" --out view` (a single `view/index.html` that opens on its own) or `kumu live deck.json --copyright "…"` (the slide editor below, http://localhost:8080 by default; it re-renders when the JSON is saved, its **▶ スライドショー** button or ⌘/Ctrl+Enter shows the deck inside the browser window, the ▾ next to it starts it full screen, and Esc returns to the editor).
+
+To compare alternative layouts for one element or page before editing the JSON, `kumu variants` renders a self-contained comparison HTML (`<out>/index.html`, grid by default with in-place flip, lint counts and JSON diff; opens without a server in a browser or chat HTML preview) and writes `<out>/manifest.json`:
+
+```sh
+kumu variants deck.json --target p03.json#/body/0 --out tmp/v1 --copyright "…"                       # automatic display-only alternatives (up to 3)
+kumu variants deck.json --target p03.json#/body/0 --candidates candidates.json --out tmp/v1 --copyright "…"   # 1-8 custom variants (or - for stdin)
+kumu variants deck.json --apply tmp/v1/manifest.json --variant v1 --copyright "…"                    # apply chosen variant (or original to revert)
+```
+
+Automatic alternatives keep element types, child order, text, links, data, markers and connections unchanged; they adjust only presentation settings such as surfaces, alignment, spacing, columns and table borders. Type changes (for example, a table redesigned as cards) belong in explicit candidates, where the agent can reason about the content. Some targets have fewer than three automatic alternatives or none.
+
+`--target` uses `<file>[#<JSON Pointer>]` (omit `#…` for the whole page; omit `--target` for a single `kind: "element"` file). `--candidates` takes a JSON array of `{"id"?, "label", "description"?, "value"}`. `--apply` checks the file hash and compiles before writing, so it stops on concurrent edits or invalid JSON.
+
+Use Live Mode for a user decision between materially different, valid visual directions (for example, an airy layout versus a dense comparison), for feedback whose target is easier to point at than describe, or when the user asks to adjust the design together. First fix clear defects and prepare concrete alternatives; routine lint fixes and choices already settled by the brief do not need a user decision. A one-time choice can use the static comparison above. For the decision flow and receiving loop, read [Live Mode feedback](references/live.md).
+
+`kumu live deck.json --copyright "…"` (`--port`, `--no-open`) opens a slide editor in the browser: the page list on the left, the selected page in the middle, and a side panel on the right. Clicking an element selects it and prepares alternatives; the side panel lists them with lint counts, the middle shows the chosen one, and the user can adopt it (written back to the JSON, with Undo), annotate it with comments or strokes, or send an instruction to the agent. With nothing selected, the side panel shows the page's lint findings.
+
+Without a file, `kumu live` opens the only `slides/v1` deck or `canvas/v1` JSON in the current folder; with several, the URL first shows a page listing them with their `name` (`docs/v1` documents are listed but cannot be opened yet), and the chosen file opens on the same URL. The folder path opens the folder in the OS file manager. Cards incompatible with the supplied options are disabled with the reason. If initialization or the first render fails after selection, the same URL returns to the picker with the error so another file can be selected. Explicit-file sessions keep watching after a render error and recover when the source is fixed. Until someone picks in the browser there is no live session (`live-poll` has nothing to receive), so pass the file explicitly when the choice is already known. Read [Live Mode feedback](references/live.md) before starting a session: keep receiving user instructions with `kumu live-poll <URL> --out <folder>` in this agent session. Starting the server alone does not deliver instructions to an agent. `live` exposes local writeback endpoints scoped to the deck's page and element JSON files; `kumu html` is the view without write access.
+
+To put the deck inside the user's own web page or app instead, see [references/frontend.md](references/frontend.md).
+
+## Rules
+
+- Do not tune the look by writing positions (`x`, `y`) or color values (`#FF0000`). With components and color roles (`ACCENT`, `PANEL`, and so on), pages stay intact when the theme changes. Use `x` and `y` only inside a `frame`.
+- Write only words, numbers and names found in the material the user gave you. Put a source line (`source`) on pages with numbers.
+- Always fix the JSON, never the output.
+- When the JSON is right and the result is still wrong (Google and local differ, a lint false positive, an automatic color that does not fit its ground), the fix belongs in kumu. Work around it in the JSON only as far as the user needs, and leave an issue: [references/reporting-issues.md](references/reporting-issues.md).

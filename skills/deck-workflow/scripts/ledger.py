@@ -733,6 +733,9 @@ def plugin_path(name, exists=True):
     if (m := re.fullmatch(r"(?:\.\./)?lib/([\w]+\.py)", name)) and m.group(1) in desk.SHARED:
         name = f"{desk.SHARED[m.group(1)]}/scripts/{m.group(1)}"
     name = renamed_1104(name)
+    m = re.fullmatch(r"(skills/)?build-slides/scripts/([\w]+\.py)", name)
+    if m and m[2] in desk.SHARED:
+        name = f"{m[1] or ''}{desk.SHARED[m[2]]}/scripts/{m[2]}"
     f = (PLUGIN.parent if name.startswith("skills/") else PLUGIN) / name  # plugin_label の形（skills/x/y.md）で書いてもよい
     f = f.resolve()
     return f if any(f.is_relative_to(r.resolve()) for r in plugin_roots()) and (f.is_file() or not exists) else None
@@ -763,7 +766,7 @@ def propose(ws, a):
     full = a.rewrite is not None
     if a.plugin:  # 当てないので、skills/ の中を指していることだけ見る
         full and sys.exit("--rewrite はワークスペースのファイルだけ")
-        plugin_path(a.file, exists=False) or sys.exit(f"--plugin の --file は skills/ からのパス（deck-design/slides.md、スキルで同じスクリプトは持ち主のもの build-slides/scripts/textlint.py など）: {a.file}")
+        plugin_path(a.file, exists=False) or sys.exit(f"--plugin の --file は skills/ からのパス（deck-design/slides.md、スキルで同じスクリプトは持ち主のもの build-docs/scripts/textlint.py など）: {a.file}")
         file = a.file
     else:
         file = target(ws, a.file).relative_to(ws).as_posix()
@@ -1423,11 +1426,11 @@ def selftest():
             cs = state(ws)[0]
             assert cs["c-0001"]["deck"] == "Customers/acme/deck_202610" and cs["c-0001"]["to"] == "未"
             assert next_id(ws, "nothing") == "nothing-001" and next_id(ws, "slides-visual") != "slides-visual-001"  # プラグインの ID も数える
-            assert plugin_path("build-slides/scripts/brand.py") and plugin_path("../README.md") is None and plugin_label("build-slides/scripts/brand.py") == "skills/build-slides/scripts/brand.py" and plugin_label("deck-design/slides.md") == "skills/deck-design/slides.md"
-            assert plugin_path("../lib/brand.py") == plugin_path("lib/brand.py") == plugin_path("build-slides/scripts/brand.py")  # 2026-11-02 より前の台帳の lib/ は、持ち主のスクリプト
-            assert plugin_path("google-slides/scripts/brand.py") == plugin_path("build-slides/scripts/brand.py") == plugin_path("skills/google-slides/scripts/brand.py")  # 2026-11-04 より前の名前も
+            assert plugin_path("build-docs/scripts/brand.py") and plugin_path("../README.md") is None and plugin_label("build-docs/scripts/brand.py") == "skills/build-docs/scripts/brand.py" and plugin_label("deck-design/slides.md") == "skills/deck-design/slides.md"
+            assert plugin_path("../lib/brand.py") == plugin_path("lib/brand.py") == plugin_path("build-docs/scripts/brand.py")  # 2026-11-02 より前の台帳の lib/ は、持ち主のスクリプト
+            assert plugin_path("google-slides/scripts/brand.py") == plugin_path("build-docs/scripts/brand.py") == plugin_path("skills/google-slides/scripts/brand.py")  # 2026-11-04 より前の名前も
             assert key("google-docs/memo.md") == "google-docs/memo.md" and renamed_1104("../skills/google-docs/x.md") == "../skills/build-docs/x.md"  # 数える単位はワークスペースのパスでもあるので替えない
-            assert next_id(ws, "deck-brand") != "deck-brand-001" and "deck-brand-003" in rule_texts() and where("deck-brand-003") == [w for w in where("deck-brand-003") if w.startswith("build-slides/scripts/brand.py:")]  # 写し（build-docs の brand.py など）は数えない
+            assert next_id(ws, "deck-brand") != "deck-brand-001" and "deck-brand-003" in rule_texts() and where("deck-brand-003") == [w for w in where("deck-brand-003") if w.startswith("build-docs/scripts/brand.py:")]  # 写し（build-docs の brand.py など）は数えない
             assert "ID を付けない" in fails(["next", "ws-slides-visual"]) and "--rule はプラグインへの提案" in fails(["propose", "--file", V, "--new", "x", "--rule", "slides-visual-099", "--why", "y"])
             fails(["add", "--deck", ".", "--quote", "x", "--to", "ws-slides-visual-001"], 2)  # ワークスペースの ID は戻し先にしない
             (ws / "AGENTS.md").write_text("# 自分のメモ\n")
@@ -1721,7 +1724,7 @@ def selftest_auto(ws, quiet):
     """--auto: 会話を出典にしない片付けで、箇条書きの項目を丸ごと消すだけ・消す文が、そのレシピが出る作業のプラグインの md のどれにもあるものを、出してすぐ当てる。ほかは台帳に書かずに止める。"""
     g = globals()
     real_plugin, g["PLUGIN"] = PLUGIN, ws / ".plug" / "skills"  # 試しのプラグイン: 作る作業（make）と組む作業（build）の両方に出る md を 2 本
-    for f, extra in (("build-slides/pages.md", ""), ("deck-design/slides.md", "- Neon colors on dark backgrounds, gradients\n")):
+    for f, extra in (("kumu-slides/references/authoring.md", ""), ("deck-design/slides.md", "- Neon colors on dark backgrounds, gradients\n")):
         (g["PLUGIN"] / f).parent.mkdir(parents=True, exist_ok=True)
         (g["PLUGIN"] / f).write_text("- 本文は 16pt。\n- 表は分ける。続きの行。\n- 次の指示は使わない：「表は左から読む。」\n```\n- 図は右から読む。\n```\n- 会社名や製品名を替えてもそのまま使える文\n" + extra, encoding="utf-8")
     try:
@@ -1837,10 +1840,10 @@ def selftest_review(ws, quiet):
         assert review(ws, ".", t) == 1
         s = summary(ws)
     assert (s[Q]["直した"], s[Q]["残した"]) == (1, 1)  # あとで取り込んだ結果に替わる
-    t.write_text("p4 | テキスト | 2 | 直す | 見出しの句点 | 外す | 直した | build-slides/scripts/textlint.py「見出しの句点」\n")  # スクリプトに書いたプラグインの決まりの行も取り込む
+    t.write_text("p4 | テキスト | 2 | 直す | 見出しの句点 | 外す | 直した | build-docs/scripts/textlint.py「見出しの句点」\n")  # スクリプトに書いたプラグインの決まりの行も取り込む
     with quiet():
         assert review(ws, ".", t) == 1
-    assert summary(ws)["build-slides/scripts/textlint.py"]["直した"] == 1
+    assert summary(ws)["build-docs/scripts/textlint.py"]["直した"] == 1
     q = ws / "review_q.md"
     q.write_text(f"p1 | 画像 | 5 | 直す | 見出しが文 | 名詞句に | 直した | {Q}「見出しは、短い名詞句」\n"
                  f"p2 | 画像 | 5 | 直す | 言い切りが多い | 減らす | 直した | [./{Q}]「言い切りは 2〜3 枚」\n"
@@ -1999,7 +2002,7 @@ def selftest_effects(quiet):
         V = "rules/slides-build/visual.md"
         v = ws / V
         v.write_text("- 表は分ける。\n- 図は左から右。\n")
-        (plug / "build-slides").mkdir(parents=True)
+        (plug / "kumu-slides").mkdir(parents=True)
         # 当てる前の検査: ワークスペースのファイルに [ID] を書き入れない
         x = ws / "recipes" / "x" / "RECIPE.md"
         assert any("[ws-…] は消す" in b for b in gate(ws, x, "", "- [ws-slides-visual-001] 写し\n")) and any("slides-visual-012 のように" in b for b in gate(ws, v, v.read_text(), v.read_text() + "- [slides-visual-012] 写し\n"))
@@ -2010,7 +2013,7 @@ def selftest_effects(quiet):
         fm = "---\ndescription: 試し\n---\n"  # 新しい決まりのファイルの頭（ないと gate が止める）
         assert not desk.rules(ws) and any("description がない" in b for b in gate(ws, x, "", "- 足す\n")) and gate(ws, x, "", fm + "- 足す\n") == []  # 新しいファイルにも frontmatter（決まりのファイルがまだないワークスペースでも）
         assert any("description がない" in b for b in gate(ws, x, "", "---\ndescription: >\n  長い\n---\n- 足す\n"))
-        sk, cu = ws / "recipes" / "build-slides" / "new" / "RECIPE.md", ws / "recipes" / "customer" / "new" / "RECIPE.md"
+        sk, cu = ws / "recipes" / "kumu-slides" / "new" / "RECIPE.md", ws / "recipes" / "customer" / "new" / "RECIPE.md"
         assert any("スキルの名前のフォルダ" in b for b in gate(ws, sk, "", fm + "- 足す\n")) and gate(ws, cu, "", fm + "- 足す\n") == []  # 新しいレシピは目的ごと。目的の名前で集めるフォルダはよい
         assert not any("スキルの名前のフォルダ" in b for b in gate(ws, sk, fm + "- 前から\n", fm + "- 前から\n- 足す\n"))  # 前からあるレシピへの足しは止めない（組み直しは desk-feedback の recipes.md の §5）
         assert any("step が" in b for b in gate(ws, x, "", "---\ndescription: 試し\nstep: review\n---\n")) and gate(ws, x, "", "---\ndescription: 試し\nstep: gather\n---\n") == []

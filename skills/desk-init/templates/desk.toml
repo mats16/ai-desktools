@@ -6,10 +6,8 @@
 # - ~/.desk.toml（環境変数 DESK_CONFIG で場所を替えられる）: 頭の workspace にワークスペースを書く。どのフォルダで開いた会話も、そのワークスペースを使う。そのワークスペースには desk.toml を置かない。
 # 実行のたびに書く記録（lint の記録、desk-dreaming の前回の時刻・報告・写し、コメントを前に取った時刻と見張りの起点）は、ワークスペースの .desk/ に置かれる。
 #
-# - ここに書くもの: 人や組織で変わる値だけ（社名は下の brand。会社のテンプレートの書体と色は、下のテーマのファイルに書く）。見た目の決まり（色の役割・余白・版面）は slides.py とスキル deck-design の slides。
+# - ここに書くもの: 人や組織で変わる値だけ（社名は下の brand。会社のテンプレートの書体と色は、下のテーマのファイルに書く）。スライドの見た目は kumu のテーマと composer、内容は deck-design を使う。
 # - 値の形: Google Slides と Drive のフォルダは URL のまま書く（スクリプトが ID を取り出す）。
-# - テーマ: 色・書体・使い分けの description はワークスペースの themes/slides/<名前>.json に書き（組み込みは navy・white・blue）、ここの [slides.templates] には
-#   テーマごとのテンプレートの URL だけを書く（エージェントが slides.py themes で一覧を見て、資料ごとに選ぶ）。URL は template.py <名前> --from-base が書き込む。
 #   元のテンプレートの URL はここに持たない（--from-base <元の URL> で渡す。渡さなければ白紙の pptx から作る）。
 
 [desk]
@@ -33,16 +31,12 @@ quota_project = ""  # gcloud の既定の OAuth クライアントで取った�
 # "slides.googleapis.com" = ""  # Slides
 # "docs.googleapis.com" = ""    # Docs
 
-[slides]
-default_theme = "navy"  # 説明で決まらないときのテーマ。テーマは資料ごとに選ぶ（slides.py themes が名前と説明を出す）。切り替えはスキル build-slides の templates の「Choosing the default theme」
 
-[brand]  # 表紙の社名と著作権表示（ドキュメントのフッターも）、ドキュメントの表紙のロゴ。copyright は要る（build-slides の slides_doctor.py と build-docs の docs_doctor.py が見る。desk-doctor から回す）
+[brand]  # 表紙の社名と著作権表示（ドキュメントのフッターも）、ドキュメントの表紙のロゴ。copyright は要る（build-docs の docs_doctor.py が見る。desk-doctor から回す）
 # company = "アクメ・ジャパン株式会社"  # 表紙の左下。書かなければ置かない
 # copyright = "© 2026 Acme, Inc. All rights reserved."  # 全ページの左下。lint が 9pt を通すのは「© <年> <社名> All rights reserved.」の形だけ
 # logo = "acme/logo.png"  # ドキュメントの表紙のロゴ。ワークスペースの assets/ の中のパスか URL。書かなければ置かない
 
-[slides.templates]  # テーマの名前 = テンプレートの URL。template.py <名前> --from-base が書き込み、slides.py new が複製する。テーマの値は themes/slides/<名前>.json
-# navy = "https://docs.google.com/presentation/d/…/edit"
 
 # [docs]
 # default_theme = "acme"  # doc.md に theme: を書かないときのテーマ（themes/docs/acme.json）。書かなければ既定（A4）
@@ -60,9 +54,6 @@ deck_review_max_rounds = 3  # /deck-review を回すラウンドの上限（1〜
 watch_hours = 0  # 最後のコメント（なければ見張り始め）から何時間見張るか。新しいコメントがないまま過ぎたら終える。0 か、書かなければ見張らない（頼まれたときだけ）
 
 [drive]
-desk = ""       # 個人の資料の根元（例: My Drive の AI Desk Tools）。template.py --from-base は、この下の Themes にテンプレートを作る（なければ作る）。gslides.py keep の差し替え用の複製は直下に、調べものの写し（drive_put.py research）はこの下の Research に作る
-shared_themes = ""  # 全社の共有テーマのフォルダ（管理者が template.py で作ったテンプレートの置き場所。見る権限でよい）。slides.py themes が、desk.toml にないテンプレートを候補に出す。
-                    # 使うときは slides.py theme <url> で写す（テーマのファイルと [slides.templates] に書く）。管理者は自分の desk の下の Themes を指してよい
 customers = ""  # 顧客向けの資料の置き場所の根元（例: 共有ドライブ 10_Customers）
 internal = ""   # 顧客に紐づかないスライドの置き場所（例: AI Desk Tools/Slides）
 docs = ""       # 顧客に紐づかないドキュメントの置き場所（例: AI Desk Tools/Docs）

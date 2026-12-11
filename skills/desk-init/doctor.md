@@ -12,7 +12,7 @@ Prints one item per line as 「OK」, 「要修正」, or 「要確認」. Exits
 
 `doctor.py` checks what every skill needs (Python, the settings, the workspace, Google authentication, Drive). Each tool checks its own settings, so run these too, in the same workspace (the two tool checks with the same `--local`; `migrate.py check` takes no options and reads only local files), and report all the lines together (an item that two of them print, such as 「brand.copyright」, is one item):
 
-- `slides_doctor.py --own` (`build-slides`): `[brand]`, the slide themes and templates, the shared themes folder. (Without `--own` it starts with the same checks as `doctor.py`, for when only that skill is installed.)
+- `kumu doctor --brief` (`kumu-slides`): kumu settings, fonts and direct Google authentication. Run it after selecting the bundled CLI version when diagnosing slides; do not install it just to set up a workspace.
 - `docs_doctor.py --own` (`build-docs`): `[brand]`, the document themes and templates.
 - `migrate.py check` (`desk-migrate`): what is still in an earlier version's form (it changes nothing, and prints 「移すものはない（今の版）」 when there is nothing). Run it every time, because only it can tell an earlier workspace from the current one; report its list as 「前のバージョンのワークスペース」.
 
@@ -20,8 +20,8 @@ Prints one item per line as 「OK」, 「要修正」, or 「要確認」. Exits
 
 | Item | What to do on `要修正` or `要確認` |
 |---|---|
-| Python 3.11 or later, uv | Install them. Without uv, the image measurements (`box_pad.py`, `doc_layout.py`, `sheet.py`) and lint's phrase-break check (BudouX) do not run |
-| `desk.toml` (`references_index.md`, `drive_folders.md`) | Place them with `init.py` (a hand-written `references_index.md` from before 2026-10-29 is split by desk-migrate) |
+| Python 3.11 or later, uv | Install them. Without uv, the image measurements (`doc_layout.py`, `sheet.py`) do not run |
+| `desk.toml` (`drive_folders.md`) | Place them with `init.py` (a `references_index.md` from before 2026-12-11 is moved aside by desk-migrate) |
 | 「前の雛形の AGENTS.md」 | `AGENTS.md` looks like the copy that this skill placed until 2026-10-31 (more than half of the template's section headings are still there, even if the title was changed). The plugin no longer routes rules to it, but agents still load it into every conversation, so its rules apply to work they were not written for. Move it with the user as "Move an AGENTS.md from the old template" in desk-migrate says. A file the owner wrote, and the template's `CLAUDE.md`, are not reported |
 | 「設定」, 「ワークスペース」 | Always `OK`: the settings file and the workspace in use. The first `desk.toml` found walking up from the current folder, else `~/.desk.toml` (the path in `DESK_CONFIG` if set) and its `workspace` |
 | 「個人の設定」 | `~/.desk.toml` cannot be read, has no `workspace`, or its folder does not exist. Fix the file. `要修正` when this workspace uses it; `要確認` when this workspace has its own `desk.toml` (conversations opened in other folders stop) |
@@ -30,10 +30,10 @@ Prints one item per line as 「OK」, 「要修正」, or 「要確認」. Exits
 | 「ワークスペースの決まり」 | A recipe still has `paths` (the earlier form: write `step: gather` or `step: build`, or nothing for every step), `step` or `targets` or `audience` has an unknown value, a recipe has both `per_material` and `step`, a `RECIPE.md` is over `RULE_MAX` (split it by a narrower purpose), sits in a folder named after a skill or inside another recipe's folder, or has no `description`, or an `.md` under `recipes/` is not in a recipe's folder (`desk-feedback` → writing recipes), or `recipes/README.md` is the template from before 2026-11-04 that says the hook shows recipes (replace it with this skill's template). "Workspace rules" in `desk-feedback` → routing and rule IDs |
 | `desk.source` | No longer used (desk-kaizen clones by itself). Tell the user and remove it |
 | Overlapping skills | The workspace's `.agents/skills/` or `.claude/skills/` has a skill with the same name. It is loaded twice along with the plugin's, so ask the user which one to use (the user decides whether to remove the workspace's copy) |
-| `google.quota_project`, `slides.templates` (`slides_doctor.py`), `drive.*` | Fill them in as in step 3 of `SKILL.md` |
-| `slides.themes` (the format of an earlier version) | Move the theme table to the workspace's `themes/slides/<name>.json` (`kind: theme`; write the colors under `colors` with the same names, and do not write `url`), move `url` to 「<名前> = "<url>"」 in `[slides.templates]`, and delete the table. Names that have a template can also be copied with `build_slides.py theme <url>` (templates from before 2026-10-16 lack the colors not stored in the theme, `copyright`, `mono`, and `description`, so copy those from the table). Before moving, ask the user where to keep the history left in the table's comments (JSON cannot hold comments) |
-| `themes/slides/<name>.json`, theme files, `slides.default_theme` | For invalid values, fix the reported location and check with `build_slides.py lint <file>`. For a theme that has a template but no file, copy it with `build_slides.py theme <URL>` |
-| Theme descriptions | A theme without `description` cannot be chosen per material by the agent. Write what the theme is and which materials and audience it is for (`build-slides` → themes) |
+| `google.quota_project`, `drive.*` | Fill them in as in step 3 of `SKILL.md` |
+| Earlier slide themes and templates | Use `desk-migrate` to move to kumu themes. Keep the original settings until a test deck matches |
+| kumu | Missing or mismatched CLI is a warning; follow the bundled kumu-slides setup when building. doctor does not install it |
+| Document theme descriptions | Write a description so the agent can choose the document theme. kumu slide themes use their own schema |
 | `review.*` | Fix `review.*` to values within the template's range (`"ai"`, `"human"`, 1 to 3) |
 | `uc_connections`, `uc_connections.proxy.<host>` | Calls to Google through Databricks Unity Catalog HTTP connections (`[uc_connections]` in `desk.toml`; step 3 of `SKILL.md`). Fix a wrong type or a missing workspace in `desk.toml`. For a connection that does not pass, the row shows the reply and what to check: log in to the connection in the workspace (the login URL is in the reply when the proxy refused), the `USE CONNECTION` grant, the connection's OAuth scopes, `databricks auth login`. `--local` does not contact Databricks, so it does not check the workspace or the connections. `enabled = false` keeps the settings and calls Google directly |
 | Google authentication | Have the user run the printed command (`gcloud auth application-default login --scopes=…`). How to get a token is in the comments of `[google]` in `desk.toml` |

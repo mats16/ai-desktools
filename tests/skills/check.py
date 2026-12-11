@@ -4,7 +4,7 @@
 本文が約 5,000 トークン以内（コンパクションのあと Claude Code が付け直すのは先頭の 5,000 トークン）、スキルのフォルダの直下の md がみな
 SKILL.md から指されている（ほかのファイルからしか届かないファイルは、一部だけ読まれやすい）、md がみな 50 KB・2,000 行未満（pi の read はそこで切れ、続きを読まないモデルがいる。mats16/ai-desktools#38）、
 md がほかのスキルの中のファイルを指さない（ほかのスキルは名前で呼び、その SKILL.md の表から開く。2026-10-31。前のパスを今のパスへ書き換える desk-migrate は除く）、スクリプトがほかのスキルの中か lib/ を指すパスを組まない、共有のスクリプトの写しが持ち主と同じ中身（2026-11-02。--sync で写す）、「`<スキル>` → <場面>」で指した場面が、そのスキルの SKILL.md の表の太字の見出しか # の見出しにある、ほかのスキルのファイルを名前だけで指さない。desk-kaizen の open も、変えるバージョンでこれを回す。標準ライブラリだけ。"""
-import ast, fnmatch, re, shutil, sys, tempfile
+import ast, fnmatch, json, re, shutil, sys, tempfile
 from pathlib import Path
 
 SKILLS = Path(__file__).resolve().parents[2] / "skills"
@@ -16,13 +16,59 @@ import desk  # noqa: E402  写しの表（desk.SHARED・desk.COPIES）は desk.p
 SHARED, FILES = desk.SHARED, desk.COPIES
 VENDOR = SKILLS.parent / "vendor" / "yomiyasu"  # 上流の yomiyasu（git subtree。中は直さない）。スキルには、動かすのに要るものだけを scripts/yomiyasu/ に写す
 VENDOR_FILES = ("LICENSE", "UNICODE-LICENSE.txt", "scripts/markdown_visibility.py", "scripts/yomiyasu_lint.py", "scripts/yomiyasu_diff.py", "references/lists/*.txt")
+KUMU = SKILLS.parent / "vendor" / "kumu"
+KUMU_SKILLS = ("kumu-slides", "kumu-slides-composers")
+
+
+def kumu_files(vendor=KUMU):
+    """上流の写し。導入の文だけ、同梱した CLI のバージョンを先に確かめる案内を足す。"""
+    meta = json.loads((vendor / "source.json").read_text())
+    version = meta["version"]
+    setup = (f"## Bundled CLI version\n\nThis skill is bundled from kumu v{version}. Before following any commands, check `kumu --version`. "
+             f"Use it only if it reports exactly {version}. If it is missing or differs, preserve it and use the native binary from the pinned GitHub Release. "
+             "Package registries can lag behind releases, so use this installer before the upstream package-manager examples. "
+             f"First check `~/.kumu/versions/{version}/kumu --version`; reuse it if it reports exactly {version}. Otherwise install into that version-specific folder:\n\n"
+             "```sh\n(\n  kumu_installer=$(mktemp) || exit\n  trap 'rm -f \"$kumu_installer\"' EXIT\n"
+             f"  curl -fsSL -o \"$kumu_installer\" https://github.com/mats16/kumu/releases/download/v{version}/install.sh &&\n"
+             f"    KUMU_DOWNLOAD_URL= KUMU_VERSION={version} KUMU_INSTALL_DIR=\"$HOME/.kumu/versions/{version}\" sh \"$kumu_installer\"\n)\n```\n\n"
+             f"The installer selects the host's native binary and checks SHA256SUMS. Check `~/.kumu/versions/{version}/kumu --version` after installation, "
+             f"then use that absolute executable path instead of `kumu` for every command. No Node, Bun or Python package install is needed. "
+             "If the host is unsupported or the download fails, report the error instead of silently switching versions or package registries. "
+             "See references/install.md for platform support and settings. Do not install extra skill copies with `kumu skills`; these skills are already bundled.\n\n")
+    out = {}
+    for name in KUMU_SKILLS:
+        for f in (vendor / name).rglob("*"):
+            if f.is_file():
+                data = f.read_bytes()
+                if f.name == "SKILL.md" and f.parent.name == name:
+                    text = data.decode()
+                    end = text.index("\n---\n", 4) + 5
+                    notice = setup if name == "kumu-slides" else setup.replace("references/install.md", "the kumu-slides skill installation reference")
+                    data = (text[:end] + "\n" + notice + text[end:]).encode()
+                elif f.relative_to(vendor / name).as_posix() == "references/install.md":
+                    data = (setup + data.decode().replace("Read this only when `kumu --version` fails.", "Read this when kumu is missing or differs from the bundled CLI version. Use the pinned commands above before the general installation examples below.")).encode()
+                out[f"{name}/{f.relative_to(vendor / name).as_posix()}"] = data
+        out[f"{name}/LICENSE"] = (vendor / "LICENSE").read_bytes()
+    return out
+
+
+def kumu_problems(skills=SKILLS, vendor=KUMU):
+    want = kumu_files(vendor)
+    have = {f.relative_to(skills).as_posix() for name in KUMU_SKILLS for f in (skills / name).rglob("*") if f.is_file() and "__pycache__" not in f.parts}
+    bad = sorted(have ^ set(want)) + sorted(k for k in have & set(want) if (skills / k).read_bytes() != want[k])
+    out = [f"{k}: kumu の同梱元と違う（check.py --sync で写す）" for k in bad]
+    if json.loads((vendor / "source.json").read_text())["version"] != desk.KUMU_VERSION:
+        out.append("desk.KUMU_VERSION と vendor/kumu/source.json が違う")
+    return out
+
+
 MAX_TOKENS, MAX_DESC, MAX_BYTES, MAX_LINES = 5000, 1000, 50 * 1024, 2000
 OPEN = ("desk-migrate",)  # ほかのスキルのファイルを名前で書いてよいスキル（前のバージョンのパスを今のパスへ書き換える表を持つ）
 REPO = ("desk-kaizen",)  # スクリプトが、リポジトリの clone の中をリポジトリの形（skills/<スキル>/…）で読むスキル（入れたほかのスキルは読まない）
 WORKSPACE_FILES = Path("desk-init", "templates")  # ワークスペースに写す雛形（ワークスペースのファイルなので、プラグインのパスを書いてよい）
 COMMON = {"SKILL.md", "README.md"}  # どのスキルにもある名前（名前だけで書いても、ほかのスキルのファイルとは言えない）
 GONE = {"visual.md", "visual_doc.md", "workflow.md", "rules.md"}  # 2026-10-31 の組み直しでなくなった名前（名前だけで残ると、どこも指さない。今の名前はスキルと場面で指す）
-GONE_SKILLS = {"deck-practices", "deck-comments", "slides-template", "desk-recipes", "deck-research"}  # 2026-10-31 になくなったスキルの名前（「`deck-practices` → start」はどこも指さない）
+GONE_SKILLS = {"build-slides", "deck-practices", "deck-comments", "slides-template", "desk-recipes", "deck-research"}  # 2026-10-31 になくなったスキルの名前（「`deck-practices` → start」はどこも指さない）
 A = r"A-Za-z0-9_-"  # 名前の区切り（Python の \w は和文の字にも当たるので、英数字だけを見る。migrate.py の B と同じ）
 
 
@@ -136,6 +182,19 @@ def sync(skills=SKILLS, vendor=VENDOR):
                 (d / k).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(src, d / k)
                 done.append(d / k)
+    if skills == SKILLS:
+        want = kumu_files()
+        for name in KUMU_SKILLS:
+            for f in (skills / name).rglob("*"):
+                if f.is_file() and f.relative_to(skills).as_posix() not in want:
+                    f.unlink()
+                    done.append(f)
+        for key, data in want.items():
+            f = skills / key
+            if not f.is_file() or f.read_bytes() != data:
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_bytes(data)
+                done.append(f)
     return done
 
 
@@ -146,7 +205,7 @@ GONE_1102 = re.compile(rf"(?<![{A}])(?<!rules/)(?:slides-build|docs-build|vids-b
 
 def gone(text):
     """text の中の、2026-11-02・2026-11-04・2026-11-05 になくしたスキルの名前と lib/ のパス。前の名前を書くのは、前のパスを今のパスへ書き換える desk-migrate だけ（OPEN）。"""
-    return GONE_1102.findall(text)
+    return GONE_1102.findall(text) + re.findall(r"(?<![A-Za-z0-9_/-])(?:build-slides|build_slides\.py|check_slides\.py)(?![A-Za-z0-9_-])", text)
 
 
 FOLDER = r"<(?:this skill's folder|(?P<skill>[a-z][a-z-]*) folder)>/scripts"  # md がスクリプトのフォルダを書く形（<this skill's folder>/scripts、<build-slides folder>/scripts）
@@ -197,6 +256,8 @@ def problems(skills=SKILLS):
     files = {n: {f.name for f in (skills / n).glob("*.md")} for n in names}  # 直下の md だけ。下のフォルダの md は、ワークスペースの雛形（recipes/README.md など）と README.md で、ほかのスキルもワークスペースのファイルとして名指しする
     for s in sorted(skills.glob("*/SKILL.md")):
         name = s.parent.name
+        if name in KUMU_SKILLS:
+            continue  # 上流の形は変えない。中身は kumu_problems で確かめる
         for f in sorted(s.parent.rglob("*.md")):  # frontmatter がなくても見る
             try:
                 text = f.read_text(encoding="utf-8")
@@ -245,23 +306,54 @@ def problems(skills=SKILLS):
             own = rf"(?:(?<![\w./-])|(?<![\w.-]){re.escape(name)}/)"  # 名前だけか <このスキル>/名前。prompt_run.md や ../ほかのスキル/run.md では指したことにしない
             if f.name != "SKILL.md" and not re.search(own + re.escape(f.name), t):
                 out.append(f"{name}/{f.name}: SKILL.md から指されていない（SKILL.md の表に足す）")
-    for n in sorted(names):  # md が動かすスクリプトが、そのフォルダにある（写しを持たないスキルが、持ち主のスクリプトを自分のフォルダで動かさない）
+    for n in sorted(names - set(KUMU_SKILLS)):  # md が動かすスクリプトが、そのフォルダにある（写しを持たないスキルが、持ち主のスクリプトを自分のフォルダで動かさない）
         texts = [f.read_text(encoding="utf-8", errors="ignore") for f in sorted((skills / n).rglob("*.md")) if "yomiyasu" not in f.parts]
         out += [f"{n}: md が動かす {x} がない（そのスクリプトのあるスキルのフォルダで書く。写しなら持ち主から写す）" for x in sorted(set(commands(skills, names, n, texts)))]
     for f in sorted(x for x in [*skills.glob("*/**/*.md"), *skills.glob("*/scripts/*.js"), *skills.glob("*/scripts/*.sh")] if "yomiyasu" not in x.parts):
         name = f.relative_to(skills).parts[0]
-        if name not in OPEN and name in names:
+        if name not in OPEN + KUMU_SKILLS and name in names:
             for ref in sorted(set(gone(f.read_text(encoding="utf-8", errors="ignore")))):
                 out.append(f"{f.relative_to(skills)}: なくした名前かパス {ref}（道具のスキルは 2026-11-04 に build-slides・build-docs・build-vids にし、2026-11-02 に lib/ をやめた。今の名前と、持ち主のスキルの scripts/ で書く）")
     for f in sorted([*skills.glob("*/scripts/*.py"), *skills.glob("*/scripts/*.sh")]):
         name = f.parent.parent.name
-        if name not in OPEN + REPO and name in names:
+        if name not in OPEN + REPO + KUMU_SKILLS and name in names:
             for ref in sorted(set(reach(names, name, f.read_text(encoding="utf-8", errors="ignore")))):
                 out.append(f"{name}/scripts/{f.name}: ほかのスキルの中か lib/ を組み立てるパス {ref}（スクリプトは自分のスキルの中だけを読む。共有の部品は写しを持つ。SHARED）")
-    return out + copy_problems(skills)
+    return out + copy_problems(skills) + (kumu_problems(skills) if skills == SKILLS else [])
 
 
 def selftest():
+    import os, subprocess
+
+    with tempfile.TemporaryDirectory() as tmp:
+        target = Path(tmp)
+        for key, data in kumu_files().items():
+            p = target / key
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(data)
+        assert kumu_problems(target) == []
+        p = target / "kumu-slides" / "SKILL.md"
+        version = json.loads((KUMU / "source.json").read_text())["version"]
+        notice = p.read_text().split("## Bundled CLI version", 1)[1].split("\n# ", 1)[0]
+        assert "preserve it" in notice and f"releases/download/v{version}/install.sh" in notice
+        assert f'KUMU_DOWNLOAD_URL= KUMU_VERSION={version} KUMU_INSTALL_DIR="$HOME/.kumu/versions/{version}"' in notice
+        assert "uvx" not in notice and "npx" not in notice and "SHA256SUMS" in notice
+        installer = target / "record installer.sh"
+        installer.write_text('printf "%s\\n" "$KUMU_DOWNLOAD_URL" "$KUMU_VERSION" "$KUMU_INSTALL_DIR"\n')
+        env = dict(os.environ, HOME=str(target), kumu_installer=str(installer),
+                   KUMU_DOWNLOAD_URL="https://example.invalid/v0.6.0", KUMU_VERSION="0.6.0", KUMU_INSTALL_DIR="elsewhere")
+        command = next(line.strip() for line in notice.splitlines() if 'sh "$kumu_installer"' in line)
+        for override in ("", "https://example.invalid/v0.6.0"):
+            env["KUMU_DOWNLOAD_URL"] = override
+            result = subprocess.run(["sh", "-c", command], env=env, capture_output=True, text=True, check=True)
+            assert result.stdout.splitlines() == ["", version, str(target / ".kumu" / "versions" / version)]
+            assert env["KUMU_DOWNLOAD_URL"] == override
+        p.write_bytes(p.read_bytes() + b"changed")
+        assert len(kumu_problems(target)) == 1
+        p.unlink()
+        assert len(kumu_problems(target)) == 1
+        (target / "kumu-slides/extra.txt").write_text("x")
+        assert len(kumu_problems(target)) == 2
     with tempfile.TemporaryDirectory() as d:
         root = Path(d)
         (root / "a").mkdir()
@@ -372,12 +464,6 @@ def selftest():
         (y / "old" / "x.py").write_text("x")
         assert copy_problems(root) and sync(root) and not copy_problems(root) and not (y / "old" / "x.py").exists() and (y / "scripts" / "yomiyasu_lint.py").is_file()  # 要らないものを消し、要るものだけ写す
     assert tokens("abcd") == 1 and tokens("和文") == 2
-    sys.path.insert(0, str(SKILLS / "deck-workflow" / "scripts"))  # スキルをまたぐ確かめは、配らない tests/ に置く
-    import refs
-    with tempfile.TemporaryDirectory() as tmp:  # desk-init の雛形は、出典のない索引と同じ頭（雛形は手で直すので、ずれたら止める）
-        assert refs.index(tmp) == 0
-        tpl = SKILLS / "desk-init" / "templates" / refs.INDEX
-        assert tpl.read_text().split("0 件")[0] == (Path(tmp) / refs.INDEX).read_text().split("0 件")[0] and refs.generated(tpl)
     bad = problems()
     assert not bad, "\n".join(bad)  # プラグインのスキル
     print("selftest ok")

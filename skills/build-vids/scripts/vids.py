@@ -234,7 +234,7 @@ def scenes_of(slides_id):
 
 def look(slides, image):
     """ページの見た目の印（ノートを除く）。ID（…ObjectId）と URL は外し、画像（contentUrl）は image(URL) が返す中身の印で比べる。
-    build-slides の build は、ノートだけを直してもページを新しい ID で作り直し、手元の画像を組むたびに違う URL で入れる（build_slides.py の carry）。
+    build-slides の build は、ノートだけを直してもページを新しい ID で作り直し、手元の画像を組むたびに違う URL で入れる（kumu の carry）。
     contentUrl も 30 分で切れる一時 URL。どちらも、ID や URL のままでは、ノートの修正とページの修正を見分けられない。"""
     def strip(x):
         if isinstance(x, dict):

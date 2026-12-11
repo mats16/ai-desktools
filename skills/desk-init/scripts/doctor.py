@@ -2,13 +2,13 @@
 """usage: doctor.py [<ワークスペース>] [--local]   （--selftest で自己確認）
 AI Desk Tools を動かす前提を確かめる。--local は手元だけ見て、Google の API を呼ばない。
 1 行 1 項目で「OK」「要修正」「要確認」を出す。要修正が 1 つでもあれば exit 1。標準ライブラリだけ。"""
-import io, contextlib, math, os, re, shutil, sys, tempfile, tomllib, urllib.parse
+import io, contextlib, math, os, re, shutil, subprocess, sys, tempfile, tomllib, urllib.parse
 from pathlib import Path
 
 SKILLS = Path(__file__).resolve().parents[2]  # このスキルと並ぶスキルのフォルダ（ワークスペースの .agents/skills などとの重なりを、名前だけで見る）
 sys.dont_write_bytecode = True
 import desk  # noqa: E402  ワークスペースと設定のファイルの探し方
-import gapi  # noqa: E402  Google の API（connection を通すときの確かめと、proxy の断りの見分け。build-slides のものの写し）
+import gapi  # noqa: E402  Google の API（connection を通すときの確かめと、proxy の断りの見分け。kumu-slides のものの写し）
 
 
 OLD_1104 = {"google-slides": "scripts/gslides.py", "google-docs": "scripts/doc_lint.py", "google-vids": "scripts/vids_internal.py"}  # 2026-11-02〜11-04 の道具のスキルの名前と、その写しにしかないファイル（ほかのパッケージにも同じ名前のスキルがあるので、当時のファイル名で見分ける）
@@ -34,7 +34,20 @@ def check(ws, local=False):
     warn = lambda name, detail: out.append(("要確認", name, detail))
 
     (ok if sys.version_info >= (3, 11) else ng)("Python 3.11 以上", sys.version.split()[0])
-    (ok if shutil.which("uv") else ng)("uv", shutil.which("uv") or "ない。画像での測り（box_pad.py・doc_layout.py・sheet.py）が動かない。https://docs.astral.sh/uv/ で入れる")
+    (ok if shutil.which("uv") else ng)("uv", shutil.which("uv") or "ない。画像での測り（doc_layout.py・sheet.py）が動かない。https://docs.astral.sh/uv/ で入れる")
+    kumu = shutil.which("kumu")
+    if not kumu:
+        warn("kumu", f"ない。スライドを組むときに kumu-slides の案内で {desk.KUMU_VERSION} を使う。先に入れる必要はない")
+    else:
+        try:
+            result = subprocess.run([kumu, "--version"], capture_output=True, text=True, timeout=10)
+            version = re.search(r"(?<![0-9.])([0-9]+\.[0-9]+\.[0-9]+)(?![0-9.])", result.stdout)
+            if result.returncode == 0 and version and version[1] == desk.KUMU_VERSION:
+                ok("kumu", version[1])
+            else:
+                warn("kumu", f"同梱スキルの対応バージョンは {desk.KUMU_VERSION}。既存の kumu は上書きせず、kumu-slides の導入手順に従う")
+        except (OSError, subprocess.TimeoutExpired):
+            warn("kumu", "バージョンを読めない。kumu-slides の導入手順に従う")
     npx = shutil.which("npx")  # docs.py の mermaid_png が mermaid-cli を取ってくる
     (ok if npx else warn)("mermaid の図", npx or "Node.js（npx）がない。doc.md の ```mermaid を組めない（ほかは組める）。https://nodejs.org/ で入れる")
     try:
@@ -64,7 +77,7 @@ def check(ws, local=False):
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
         ng(f"{conf.name} の書き方", str(e))
         return out
-    for name in ("references_index.md", "drive_folders.md"):
+    for name in ("drive_folders.md",):
         (ok if (root / name).is_file() else warn)(name, "" if (root / name).is_file() else "ない。desk-init で置く")
     if old := sorted((root / "Customers").glob("*/CLAUDE.md")):
         how = lambda p: f"{p.relative_to(root)}（{'memory.md に中身を移して消す' if (p.parent / 'memory.md').exists() else 'memory.md に名前を変える'}）"
@@ -112,7 +125,7 @@ def check(ws, local=False):
                 found.setdefault((root / d / name).resolve(), f"{d}/{name}")
     dup, old = [x for x in found.values() if x.rsplit("/", 1)[1] not in OLD_NAMES], [x for x in found.values() if x.rsplit("/", 1)[1] in OLD_NAMES]
     (warn if dup or old else ok)("スキルの重なり", "、".join(x for x in (f"ワークスペースにも同じ名前のスキルがある（プラグインと二重に読まれる）: {', '.join(dup)}" * bool(dup),
-                                                                f"前のバージョンの名前のスキルがある（今の build-slides・build-docs・build-vids と両方が効く）: {', '.join(old)}" * bool(old)) if x))
+                                                                f"前のバージョンの名前のスキルがある（今の kumu-slides・build-docs・build-vids と両方が効く）: {', '.join(old)}" * bool(old)) if x))
     g, dr = cfg.get("google", {}), cfg.get("drive", {})
     try:
         px = gapi.uc(cfg)  # 型の違う設定は gapi.uc が断る（スクリプトも同じところで止まる）
@@ -170,7 +183,7 @@ def check(ws, local=False):
         fix = "google.quota_project を書く（空だと gcloud の既定の OAuth クライアントのトークンは 403）" if first.startswith("403") and not g.get("quota_project") else f"作り直す: {gapi.LOGIN}"
         ng("Google の認証", f"{how} で通らない: {first}。{fix}")
         return out
-    targets = [(f"drive.{k}", v) for k, v in dr.items() if v]  # テンプレートは slides_doctor.py（build-slides）と docs_doctor.py（build-docs）が開く
+    targets = [(f"drive.{k}", v) for k, v in dr.items() if v]  # 文書のテンプレートは docs_doctor.py（build-docs）が開く
     for name, url in targets:
         fid = gapi.folder_id(url) if "/folders/" in url else gapi.file_id(url)
         try:
@@ -201,7 +214,7 @@ def workspace(ws, user=None):
     """selftest のワークスペース。user があれば、設定はそのパスに workspace を書いて置く（~/.desk.toml の形）。"""
     for d in ("Customers", "Internal", "Research", ".desk"):
         (ws / d).mkdir(parents=True, exist_ok=True)
-    for name in ("references_index.md", "drive_folders.md"):
+    for name in ("drive_folders.md",):
         (ws / name).write_text("x\n")
     if user:
         user.parent.mkdir(parents=True, exist_ok=True)
@@ -211,7 +224,17 @@ def workspace(ws, user=None):
 
 
 def selftest():
-    me = Path(__file__).resolve().parents[1].name  # このスクリプトのスキル（desk-init か、写しを持つ build-slides・build-docs）。隣にほかのスキルがなくても回る
+    from unittest.mock import patch
+    from types import SimpleNamespace
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "desk.toml").write_text("")
+        real_which = shutil.which
+        for output, expected in ((None, "ない。"), (desk.KUMU_VERSION, "OK"), ("9.9.9", "同梱スキル")):
+            with patch.object(shutil, "which", side_effect=lambda name: ("/test/kumu" if output is not None else None) if name == "kumu" else real_which(name)), patch.object(subprocess, "run", return_value=SimpleNamespace(stdout=output or "", returncode=0)):
+                row = next(x for x in check(root, local=True) if x[1] == "kumu")
+                assert expected in " ".join(row), row
+    me = Path(__file__).resolve().parents[1].name  # このスクリプトのスキル（desk-init か、写しを持つ kumu-slides・build-docs）。隣にほかのスキルがなくても回る
     assert "connection にログインする: Please login" in proxy_fail(Exception(f"{gapi.REJECTED}: GET u\nPlease login"))  # 返事のログインの URL を見せる
     m = proxy_fail(Exception('503 GET u\n<html>bad gateway</html>'))
     assert m.startswith("503 GET u（<html>bad gateway</html>）。確かめる: ") and CHECKS in m and proxy_fail(TimeoutError()) == f"TimeoutError。確かめる: {CHECKS}"  # 原因は当てない
@@ -251,7 +274,7 @@ def selftest():
             (Path(tmp) / ".claude" / "skills" / n / f).write_text("x")
         (Path(tmp) / ".claude" / "skills" / "google-slides" / "SKILL.md").write_text("x")
         got = next(d for _, n, d in check(Path(tmp), local=True) if n == "スキルの重なり")
-        assert "前のバージョンの名前のスキルがある（今の build-slides・build-docs・build-vids と両方が効く）: .claude/skills/google-slides, .claude/skills/slides-build" in got and "google-docs" not in got, got  # 前の名前で置いた写しも
+        assert "前のバージョンの名前のスキルがある（今の kumu-slides・build-docs・build-vids と両方が効く）: .claude/skills/google-slides, .claude/skills/slides-build" in got and "google-docs" not in got, got  # 前の名前で置いた写しも
         k = kinds()
         assert k["スキルの重なり"] == "要確認" and k["drive.customers"] == "要確認"
         (Path(tmp) / "Customers" / "acme").mkdir(parents=True, exist_ok=True)

@@ -14,7 +14,7 @@ import datetime, json, re, sys, unicodedata
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-sys.path.insert(0, str(Path(__file__).resolve().parent))  # gapi.py・notes.py（build-slides のものの写し）
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # このスキルの gapi.py・notes.py
 import gapi
 from gapi import SLIDES, batch, file_id, request, run
 from notes import DECK_FIELDS, PAGE_KEY, STAMP, deck_font, note_reqs, notes_of, page_key, revision
@@ -75,7 +75,7 @@ def mine(pid):
 
 
 def pair(slides):
-    """スライドごとの、ページのファイル（分からなければ None）。スライドの ID に入れたファイル名の印（build_slides.py の PAGE_KEY）で結ぶ。
+    """スライドごとの、ページのファイル（分からなければ None）。スライドの ID に入れたファイル名の印（kumu の PAGE_KEY）で結ぶ。
     並びの位置で結ぶと、手元で並べ替えたまま組んでいないときに、別のページのファイルに書く。"""
     by = {page_key(f.stem): f for f in page_files() or []}
     return [by.get(m.group(1)) if (m := PAGE_KEY.search(s["objectId"])) else None for s in slides]
@@ -172,7 +172,9 @@ def cmd_push(pid, path):
                  "別の資料の build/ で回していないかを確かめる（この資料のデッキなら、構成案に URL を書いてから回す）")
     files = pair(slides)  # Slides に書く前に読む（読めないファイルがあれば、何も書かずに止まる）
     before = notes_of(slides)
-    screen = SCREEN in (gapi.guard(pid, revision(pid), STAMP, "", stop=False) or [])
+    props = gapi.request("GET", f"{gapi.DRIVE}/files/{pid}?fields=appProperties").get("appProperties", {})
+    stamp = "kumu_slide_revision" if "kumu_slide_revision" in props else STAMP
+    screen = SCREEN in (gapi.guard(pid, revision(pid), stamp, "", stop=False) or [])
     if not list(Path().glob("notes_before_*.json")):
         bk = Path(f"notes_before_{datetime.date.today():%Y%m%d}.json")
         bk.write_text(json.dumps(before, ensure_ascii=False, indent=1) + "\n")
@@ -182,12 +184,12 @@ def cmd_push(pid, path):
     if bad := [k for k, t in notes_of(live(pid)["slides"]).items() if t != script[k]]:
         sys.exit(f"書いたあとのノートが台本と違う: p{', p'.join(bad)}")
     if not screen:  # 自分の書き込みを、次の build が画面での修正と取り違えないように。画面での修正があったなら残さない（build はそれで止まる）
-        gapi.stamp(pid, revision(pid), STAMP)
+        gapi.stamp(pid, revision(pid), stamp)
     for i, f in enumerate(files, 1):
         if f:
             set_note(f, script[str(i)])
     if miss := [i for i, f in enumerate(files, 1) if f is None]:
-        print(f"p{', p'.join(map(str, miss))}: ページのファイルが分からない。そのページの speakerNotes（pages.py なら d.note）は手で台本にする（次の build_slides.py build が、ファイルのノートで書き戻す）", file=sys.stderr)
+        print(f"p{', p'.join(map(str, miss))}: ページのファイルが分からない。そのページの speakerNotesは手で台本にする（次の kumu build が、ファイルのノートで書き戻す）", file=sys.stderr)
     print(json.dumps({"presentationId": pid, "slides": len(slides), "changed": [int(k) for k, t in before.items() if t != script[k]],
                       "screen_edits": screen}, ensure_ascii=False))
 
@@ -244,6 +246,15 @@ def selftest():
             assert json.loads(Path("p2.json").read_text())["speakerNotes"] == "足す"
             set_note(Path("p2.json"), "")
             assert "speakerNotes" not in json.loads(Path("p2.json").read_text())
+            from unittest.mock import patch
+            import contextlib, io
+            Path("voice.json").write_text('{"1":"台本"}')
+            saved = {"slides": [note("台本\n")]}
+            for key in ("kumu_slide_revision", STAMP):
+                with patch(__name__ + ".live", return_value=saved), patch(__name__ + ".mine", return_value=True), patch(__name__ + ".pair", return_value=[None]), patch(__name__ + ".revision", return_value="r1"), patch.object(gapi, "request", return_value={"appProperties": {key: "r0"}}), patch.object(gapi, "guard", return_value=[]) as guard, patch.object(gapi, "stamp") as stamp, contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    cmd_push("test", "voice.json")
+                    assert guard.call_args.args[2] == key
+                    stamp.assert_called_once_with("test", "r1", key)
         finally:
             os.chdir(cwd)
     print("selftest ok")

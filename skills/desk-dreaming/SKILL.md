@@ -32,7 +32,6 @@ Run in the workspace (`$R` below). Script paths are relative to this skill's fol
 | Read conversations since the last run | `python3 scripts/sessions.py --since <ISO8601 UTC> [--root <workspace>]` prints user messages, opened rule files, and tool errors |
 | Freeze, compare, restore | `sh scripts/snapshot.sh save` prints the copy's path; `diff <copy>` shows changes since then; `restore <copy>` puts it back (files added after are kept) |
 | The rule ledger | `python3 scripts/ledger.py …` (a copy; the owner is `desk-feedback`). `$R/.desk/ledger.jsonl`: findings, sources per plugin rule ID and workspace rule file, versions of each workspace rule file, proposals, applies, rejections, undos |
-| The sources index | `python3 scripts/refs.py index` rebuilds `references_index.md` (a copy of `deck-workflow`'s sources ledger) |
 
 Each `.py` has `--selftest`.
 

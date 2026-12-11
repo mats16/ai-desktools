@@ -107,7 +107,7 @@ pi install git:github.com/mats16/ai-desktools      # 全体
    - **設定の置き場所。** プラグインの範囲（ここの 1 の 2）とは別に、このワークスペースの設定をどこに置くかで決める。ワークスペースだけなら、ワークスペースの直下の `desk.toml`（`init.py <ワークスペース>`）。全体で `~/.desk.toml` がまだないか、その `workspace` がこのフォルダなら、`~/.desk.toml`（`init.py <ワークスペース> --user`）。このときワークスペースにもう `desk.toml` があれば、`<プラグイン>/skills/desk-migrate/SKILL.md` の `to-user` で `~/.desk.toml` に移してから回す。全体でも、`~/.desk.toml` がほかのフォルダを指していれば（2 つめのワークスペース）、このフォルダの `desk.toml`（`init.py <ワークスペース>`。`to-user` は回さず、`~/.desk.toml` は変えない）。このあとの `desk.toml` は、ここで決めた設定のファイルのこと（6 でもそれを返す）。
    - **`init.py` が止まったら**（設定がもうほかの場所にある）、そのメッセージを伝え、ユーザーと決めてから、示された手で直してもう一度回す。ただし `~/.desk.toml` の `workspace` は書き替えない（書き替えると、前のワークスペースがどの会話からも使われなくなる）。メッセージがその手を挙げても、ユーザーには出さない。
    - **書く値。** 3 の `[drive] shared_themes` は、ここの 1 の 3 で聞いた値。`[feedback.google_comments] watch_hours` は、ここの 1 の 5 で選んだ時間（見張らないなら雛形の 0 のまま）。`[desk] default_language` は、ここの 1 の 6 で選んだ言語（日本語なら雛形の `ja` のまま）。設定にもう値があり、ここの 1 の答えと違えば、どちらにするかを聞く（聞かずに上書きしない）。
-   - **既定のテーマ。** 3 の `[slides] default_theme`（既定のテンプレート）は、テンプレートを作り、共有のテーマを `build_slides.py theme <url>` で写したあとで、`<プラグイン>/skills/build-slides/template.md` の「Choosing the default theme」に従って選択式で聞く（1 では聞かない。何を選べるかは、そろってから分かる）。
+スライドは kumu-slides の導入手順に従う。バイナリは先に入れず、同梱したスキルに合うバージョンを使う。テーマは kumu のテーマで選ぶ。
 2. desk-init の最後の手順（6 の「Check」）は、`<プラグイン>/skills/desk-init/doctor.md` を開いて従う。要修正が 0 になるまで直す。Google のログインのように、ユーザーが回すものが残ったら、回してもらってから doctor をもう一度回す。
 
 ## 5. 定期の整理を登録する
@@ -133,12 +133,12 @@ pi install git:github.com/mats16/ai-desktools      # 全体
 - 定期の整理を登録したスケジューラーと時刻。手で入れてもらうものが残っていれば、その手順。
 - doctor の結果。残った要確認と、ユーザーが回すもの。
 - 次からの開き方。ワークスペースだけに入れたなら、**ワークスペースの直下で開く**（サブフォルダで開くと、プラグインのスキルが読み込まれない）。全体に入れたなら、どのフォルダで開いてもよい。ただ、1 の 2 の注意（権限の確認、定期の整理が拾う会話）があるので、資料を作るときはワークスペースで開くと迷わない。
-  - Claude Code: `cd <ワークスペース> && claude`。スキルは `/desk-tools:build-slides` のように呼ぶ。
-  - Codex: `cd <ワークスペース> && codex`。ワークスペースだけに入れたなら、初めてはフォルダを信頼する（ワークスペースの `.codex/config.toml` が読まれる）。スキルは `$desk-tools:build-slides` のように呼ぶ。
-  - pi: `cd <ワークスペース> && pi`。ワークスペースだけに入れたなら、初めては `/trust` で信頼を保存する（保存しないと、パッケージのスキルが出ない。desk-dreaming の定期の回も読めない）。スキルは `/skill:build-slides` のように呼ぶ。
+  - Claude Code: `cd <ワークスペース> && claude`。スキルは `/desk-tools:kumu-slides` のように呼ぶ。
+  - Codex: `cd <ワークスペース> && codex`。ワークスペースだけに入れたなら、初めてはフォルダを信頼する（ワークスペースの `.codex/config.toml` が読まれる）。スキルは `$desk-tools:kumu-slides` のように呼ぶ。
+  - pi: `cd <ワークスペース> && pi`。ワークスペースだけに入れたなら、初めては `/trust` で信頼を保存する（保存しないと、パッケージのスキルが出ない。desk-dreaming の定期の回も読めない）。スキルは `/skill:kumu-slides` のように呼ぶ。
 - 最初の資料は「〇〇向けの提案のスライドを作って」のように頼めばよい（スキル `deck-workflow` から始まる）。
 
 ## うまくいかないとき
 
-- **同じ名前のスキルがある。** ワークスペースの `.agents/skills/`・`.claude/skills/` に build-slides などがあると、二重に読まれる（pi ではプラグインのものが負ける）。doctor の「スキルの重なり」に出るので、どちらを使うかをユーザーに聞く。
+- **同じ名前のスキルがある。** ワークスペースの `.agents/skills/`・`.claude/skills/` に kumu-slides などがあると、二重に読まれる（pi ではプラグインのものが負ける）。doctor の「スキルの重なり」に出るので、どちらを使うかをユーザーに聞く。
 - **入れる範囲、確かめ方、外し方。** Claude Code は `<プラグイン>/docs/claude-code-plugin.md`、Codex は `<プラグイン>/docs/codex-plugin.md`、pi は `<プラグイン>/docs/pi.md`。どれもワークスペースだけに入れた形で書いてある。全体に入れたなら、確かめる・直したものを届ける・外すのどれも、次のように読み替える。Claude Code は `--scope project` を `--scope user` に替える。Codex は、ユーザーの設定の `enabled` を切る `python3 -c …` を回さず、ワークスペースの `.codex/config.toml` の行もない。pi は `-l` を付けない。ほかのフォルダでもスキルが出るのが正しい。外しても `~/.desk.toml` は残り、どのフォルダのスクリプトもそのワークスペースを使い続けるので、使わないなら消すかをユーザーに聞く。

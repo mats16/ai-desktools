@@ -1,0 +1,10 @@
+{
+  "repository": "https://github.com/mats16/kumu",
+  "tag": "v0.7.0",
+  "commit": "13e7406e858182455e514a5f69afa446c343b8a9",
+  "version": "0.7.0",
+  "skills": [
+    "kumu-slides",
+    "kumu-slides-composers"
+  ]
+}

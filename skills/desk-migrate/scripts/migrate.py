@@ -4,6 +4,7 @@
        migrate.py relink <P-ID> <rules/ のファイル>|--split   分け直しで行き先が決まらない台帳の提案の、行き先を決める（apply の要判断に出る）
        migrate.py relink-id <ws- の ID> <ワークスペースのファイル>|戻さない   ID を外すときにファイルが決まらない ID（2 つのファイルにある・どこにもない）の行き先を決め、ID を外す
        migrate.py to-user                       ワークスペースの desk.toml を個人の設定（~/.desk.toml。DESK_CONFIG があればそのパス）に移し、workspace を足す
+       migrate.py kumu [--apply]                kumu のスキルへの参照を確かめる（--apply は控えを取って本文だけ書き換える）
        migrate.py --selftest
 ワークスペース（desk.toml か、前の版の factory.toml のあるフォルダ）を、今の版へ移す。2026-10-24 の版で、スキルの名前を slides-・docs- で始め、
 プラグインのファイルを読む場面ごとに分け、決まりの ID を主題で付け直した（ids_20261024.json）。ID の表は日付の順に当てる（あとの版で足すときは ids_<日付>.json を置く）。
@@ -27,17 +28,21 @@ paths にそのパスを書いた frontmatter を足す（出る場面は前と�
 2026-11-04 のバージョンで、pi でほかのパッケージの google-slides などと名前がぶつかるので、build-slides・build-docs・build-vids にした（RENAMED_1104。RENAMED_1102 は今の名前へ直に替える）。
 google-* はほかのパッケージにもある名前なので、文の中では desk-tools: のあとと <… folder> だけを替え、ほかは替えず知らせもしない（google-* だったのは 2026-11-02〜11-04 だけ）。台帳の変更先は替える。
 lib/ をやめ、共有のスクリプトを持ち主のスキルの scripts/ に置いた（lib/ledger.py → desk-feedback/scripts/ledger.py など。LIB_1102）。どれも RESTRUCTURE の最後に当てる。
+2026-12-11 のバージョンで、出典と事実の台帳を kumu の references.json（references/v1）にした。資料のフォルダの references.md と構成案の「出典の表」を
+references.json にし（前のものは .desk/migrate/references_md_<時刻>/ に控える。前の形の読み方は refs_md.py）、作った索引 references_index.md はやめて消す
+（前の出典は references.json を grep で探す）。手で書いた前の索引は、先に 2026-10-29 の段で分けてから移す。
 """
-import fnmatch, json, os, re, shutil, subprocess, sys, tempfile, time
+import contextlib, fnmatch, json, os, re, shutil, subprocess, sys, tempfile, time
 from collections import Counter
+from datetime import date
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 PLUGIN = HERE.parents[1]  # プラグインの skills/
-sys.path.insert(0, str(HERE))  # desk.py・ledger.py・refs.py は、持ち主（desk-init・desk-feedback・deck-workflow）のものの写し
+sys.path.insert(0, str(HERE))  # desk.py・ledger.py は、持ち主（desk-init・desk-feedback）のものの写し。refs_md.py は desk-migrate だけのもの
 import desk  # noqa: E402  ワークスペースの探し方
 import ledger  # noqa: E402  台帳の提案の状態（state）
-import refs  # noqa: E402  出典の台帳と全体の索引（2026-10-29 から作るもの）
+import refs_md  # noqa: E402  2026-12-11 より前の台帳（references.md と「出典の表」）。前の段の移しと、references.json への移しが読む
 from ledger import TOPICS  # noqa: E402  決まりの ID の主題
 MAPS = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(HERE.glob("ids_*.json"))]  # 日付の順。ids: 前の ID → 今の ID、prefixes: 前の接頭辞 → 今の接頭辞（ws- と、もうない ID に使う）
 MOVES = [  # rules/ の下の前のパス → 今のパス（上から当てる。フォルダはその下を全部）
@@ -90,7 +95,7 @@ G1104 = f"({'|'.join(RENAMED_1104)})"
 MOVED_1105 = {"deck-workflow/research.md": "desk-research/SKILL.md"}  # 2026-11-05 に調べものを desk-research の SKILL.md に集めた。前の SKILL.md（調べ直し）は practices.md になったが、その替えは入れない: 今の SKILL.md の表から届くし、入れると 2 回目の apply が新しい SKILL.md まで practices.md にする（rewrite は何度当てても同じ）
 
 
-LIB_1102 = {"desk": "desk-init", "gapi": "build-slides", "brand": "build-slides", "textlint": "build-slides", "sheet": "build-slides", "ledger": "desk-feedback", "refs": "deck-workflow"}  # 2026-11-02 に lib/ から持ち主のスキルの scripts/ へ移したスクリプト（desk.SHARED と同じ持ち主）
+LIB_1102 = {"desk": "desk-init", "gapi": "build-docs", "brand": "build-docs", "textlint": "build-docs", "sheet": "build-docs", "ledger": "desk-feedback", "refs": "deck-workflow"}  # 2026-11-02 に lib/ から持ち主のスキルの scripts/ へ移したスクリプト（desk.SHARED と同じ持ち主）
 
 
 def moved_phrase(m):
@@ -259,14 +264,14 @@ FORMAT = re.compile(r"`[^`]*<[^>`]+>[^`]*`")  # 前の索引の書き方の例�
 
 
 MARK = "<!-- desk-migrate が前の references_index.md から移した。この行を消すと、次の apply でまた移す -->"  # 移しを 1 度だけにする印。足した塊の最後の行
-RESEARCH_HEAD = refs.HEAD + "資料に結びつかない出典（調べもの・会議）の台帳。足すときは `refs.py add Research <URL>`。\n\n"
+RESEARCH_HEAD = refs_md.HEAD + "資料に結びつかない出典（調べもの・会議）の台帳。足すときは `refs_md.py add Research <URL>`。\n\n"
 
 
 def index_plan(ws):
     """手で書いた前の形の references_index.md の分け方: (Drive の節の行, {節の見出し: 移す行}, [(節の見出し, 消す行)], 移さない行)。前の形でなければ None。
     URL か会議の ID のある行は、まず消すほうに入れる（作り直した索引に見えるかは settle が確かめ、見えないものは移すほうに回す）。場所のない行
     （使わなかった資料・URL を残していない資料・調べもの）は移す。頭の説明と、前の雛形の書き方の例は移さない（_dropped.md に残す）。"""
-    if refs.generated(p := ws / refs.INDEX):
+    if refs_md.generated(p := ws / refs_md.INDEX):
         return None
     drive, moved, dropped, skipped, sec = [], {}, [], [], None
     for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
@@ -277,7 +282,7 @@ def index_plan(ws):
                 drive.append(line)
         elif line.startswith("# "):  # 題と、# で書いた見出し。移さないが、一覧に残す
             skipped.append(line)
-        elif not (ks := refs.keys(line)) and (sec is None or FORMAT.search(line)):
+        elif not (ks := refs_md.keys(line)) and (sec is None or FORMAT.search(line)):
             skipped.append(line)
         elif sec == DRIVE:
             drive.append(line)
@@ -290,7 +295,7 @@ def index_plan(ws):
 
 def research_block(moved):
     """Research/references.md に足す行。移す行を、前の索引の節の見出しの下に並べる。箇条書きでない行（番号の箇条書き・地の文）は `- ` の箇条書きにする
-    （refs.py index は箇条書きと表の行しか読まないので、そのままだと索引に出ない）。"""
+    （refs_md.py index は箇条書きと表の行しか読まないので、そのままだと索引に出ない）。"""
     bullet = lambda x: x if re.match(r"\s*[-*] |\s*\|", x) else "- " + re.sub(r"^\s*(?:\d+[.)]|\+)\s+", "", x).strip()
     return ([f"## 前の索引から移したもの（{time.strftime('%Y-%m-%d')}）", "", "前の references_index.md（手で書いた形）にあって、作り直した索引に出ない行。見出しは前の索引の節。"]
             + [x for s, ls in moved.items() for x in ("", f"### {s}", "", *map(bullet, ls))])
@@ -306,15 +311,15 @@ def settle(ws, moved, dropped, today):
     while True:
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
-            for f in refs.ledgers(ws):
+            for f in refs_md.ledgers(ws):
                 (dst := tmp / f.relative_to(ws)).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(f, dst)
             if moved and not done:
                 (tmp / "Research").mkdir(exist_ok=True)
                 append_block(tmp / "Research" / "references.md", RESEARCH_HEAD, research_block(moved))
             fill_uses(tmp, [x for _, x in dropped])
-            seen = set(refs.keys("\n".join(refs.index_lines(tmp, today))))
-        bad = [(s, x) for s, x in dropped if not set(refs.keys(x)) <= seen]
+            seen = set(refs_md.keys("\n".join(refs_md.index_lines(tmp, today))))
+        bad = [(s, x) for s, x in dropped if not set(refs_md.keys(x)) <= seen]
         dropped = [d for d in dropped if d not in set(bad)]
         if not bad or done:
             return moved, dropped, bad
@@ -326,20 +331,20 @@ def fill_uses(ws, lines):
     """台帳の新しい形の行で使い道が空のものに、同じ出典の前の索引の行の文（名前と URL のあと）を写す。写した [(台帳, ID, 文)]（戻すときに消す）。"""
     text = {}
     for line in lines:
-        if ks := refs.keys(line):
-            text.setdefault(ks[0], re.sub(rf"^\s*-\s*(\[[^\]]*\]\({refs.URL.pattern}\))?\s*—?\s*", "", line).strip())  # 頭のリンクを外す（URL の対の括弧も、refs と同じに読む）
+        if ks := refs_md.keys(line):
+            text.setdefault(ks[0], re.sub(rf"^\s*-\s*(\[[^\]]*\]\({refs_md.URL.pattern}\))?\s*—?\s*", "", line).strip())  # 頭のリンクを外す（URL の対の括弧も、refs と同じに読む）
     done = []
-    for f in refs.ledgers(ws):
+    for f in refs_md.ledgers(ws):
         try:
             ledger_text = f.read_text(encoding="utf-8")
         except UnicodeDecodeError:  # set_cells は読み直して書くので、壊れたバイトのある台帳には写さない（止めると、apply のほかの段も進まない）
             continue
         ch = {}
-        for sid, r in refs.sources(ledger_text)[1].items():
-            if (ks := refs.keys(r["場所"])) and ks[0] in text and not r["使い道"].strip():
+        for sid, r in refs_md.sources(ledger_text)[1].items():
+            if (ks := refs_md.keys(r["場所"])) and ks[0] in text and not r["使い道"].strip():
                 ch[sid] = {"使い道": text[ks[0]]}
         if ch:
-            refs.set_cells(f, ch)
+            refs_md.set_cells(f, ch)
             done += [(f.relative_to(ws).as_posix(), sid, c["使い道"]) for sid, c in ch.items()]
     return done
 
@@ -357,7 +362,7 @@ def append_block(p, head, block):
 
 
 def move_index(ws):
-    """2026-10-29: 手で書いた references_index.md を分け、refs.py index が作るものにする。前のものは .desk/migrate/ に控える。
+    """2026-10-29: 手で書いた references_index.md を分け、refs_md.py index が作るものにする。前のものは .desk/migrate/ に控える。
     Drive の節は drive_folders.md に、作り直した索引に出ない行は節の見出しごと Research/references.md に移す（どちらも、印の付いた塊を 1 度だけ足す）。
     同じ出典が出る行は消し（控えと _dropped.md に残す）、その出典の新しい形の行の使い道が空なら、前の行の文を写す。"""
     if not (plan := index_plan(ws)):
@@ -368,7 +373,7 @@ def move_index(ws):
     if stuck:  # 印のある塊にはもう足せない。消すと見えなくなる行を消さない
         return [f"要判断: references_index.md を分けていない。前の移しの印のある Research/references.md に足せないのに、消すと索引に見えなくなる行が {len(stuck)} 行ある"
                 f"（例: {stuck[0][1][:80]}）。前に移した塊を、印の行まで消してから apply を回し直す"]
-    p, stamp, n = ws / refs.INDEX, time.strftime("%Y%m%d-%H%M%S"), 1
+    p, stamp, n = ws / refs_md.INDEX, time.strftime("%Y%m%d-%H%M%S"), 1
     (bk := ws / ".desk" / "migrate").mkdir(parents=True, exist_ok=True)
     while (bk / f"references_index_{stamp}.md").exists():  # 同じ秒に回し直しても、前の控えと消した行の一覧を上書きしない
         n += 1
@@ -400,13 +405,239 @@ def move_index(ws):
         out.append(f"消した: references_index.md の、作り直した索引に同じ出典が出る行（{len(dropped)} 行）と、頭の説明・書き方の例（{len(skipped)} 行）。"
                    f"一覧は .desk/migrate/references_index_{stamp}_dropped.md。台帳の使い道が空だった {len(filled)} 行には、前の行の文を写した（同じ一覧の末尾）")
     p.unlink()
-    out.append(f"作り直した: references_index.md（refs.py index。{refs.index(ws)} 件。手で直さない）")
-    seen = set(refs.keys((ws / refs.INDEX).read_text(encoding="utf-8", errors="replace")))
-    if lost := [x for _, x in dropped if not set(refs.keys(x)) <= seen]:  # settle と同じになるはず。違えば知らせる（消した行は控えと一覧にある）
+    out.append(f"作り直した: references_index.md（refs_md.py index。{refs_md.index(ws)} 件。手で直さない）")
+    seen = set(refs_md.keys((ws / refs_md.INDEX).read_text(encoding="utf-8", errors="replace")))
+    if lost := [x for _, x in dropped if not set(refs_md.keys(x)) <= seen]:  # settle と同じになるはず。違えば知らせる（消した行は控えと一覧にある）
         out.append(f"要判断: 消した行のうち {len(lost)} 行の URL が、作り直した索引に見えない（例: {lost[0][:80]}）。一覧から Research/references.md に写す")
-    if hid := [x for ls in moved.values() for x in ls if not set(refs.keys(x)) <= seen]:  # 移した行の URL と会議の ID も、どれも索引のどこかの行に出る
+    if hid := [x for ls in moved.values() for x in ls if not set(refs_md.keys(x)) <= seen]:  # 移した行の URL と会議の ID も、どれも索引のどこかの行に出る
         out.append(f"要判断: 移した行のうち {len(hid)} 行の URL が、作り直した索引に見えない（例: {hid[0][:80]}）。Research/references.md の行の形を見る")
     return out
+
+
+LEDGER, LEDGER_DIRS = "references.json", ("Customers", "Internal", "Research")  # 2026-12-11 からの台帳（kumu の references/v1）と、移すフォルダ
+SRC_CAT = dict(zip(refs_md.SRC_KINDS, ("official", "article", "internal", "meeting", "chat", "data", "oral")))  # 公式 → official …（並びは同じ）
+FACT_CAT = dict(zip(refs_md.FACT_KINDS, ("availability", "computed", "number", "customer", "name", "hypothesis")))  # 提供 → availability … 見立て → hypothesis
+FACT_STATUS = {"照合済": "verified", "済": "checked", "未": "unverified", "-": "unverified"}
+MOVED_FACTS = "references.json の facts に移した（desk-migrate、2026-12-11）。"
+LEDGER_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
+
+
+def ledger_folders(ws):
+    """2026-12-11: references.json に移す資料のフォルダ（references.md があるか、構成案に ID の列のある「出典の表」の行がある）。"""
+    out = set()
+    for d in LEDGER_DIRS:
+        if (ws / d).is_dir():
+            out |= {p.parent for p in (ws / d).rglob("references.md")} | {p.parent for p in (ws / d).rglob("構成案*.md")}
+    def pending(f):
+        if (f / "references.md").is_file():
+            return True
+        try:
+            rows = refs_md.facts(f)
+        except UnicodeDecodeError:  # 「出典の表」の節があるときだけ、移すときに要判断にする
+            return any("出典の表".encode() in o.read_bytes() for o in f.glob("構成案*.md"))
+        return bool(rows) and not rows[0]["_legacy"]
+    return sorted(f for f in out if pending(f))
+
+
+def real_date(v, today):
+    with contextlib.suppress(ValueError):
+        return v if refs_md.DATE.fullmatch(v) and date.fromisoformat(v) and v <= today else None
+    return None
+
+
+def legacy_rows(text):
+    """references.md の、新しい形の表（見出しが SRC_COLS）の外の行: 箇条書きと、ほかの表の行（refs_md.entries が前の形として読むもの）。[(新しい形の行か, 列か本文)]。"""
+    lines, cols, out = text.splitlines(), None, []
+    heads = {i for i in range(len(lines) - 1) if refs_md.row(lines[i]) and (s := refs_md.row(lines[i + 1])) and all(re.fullmatch(r":?-+:?", c) for c in s)}
+    for i, line in enumerate(lines):
+        if i in heads:
+            cols = refs_md.row(line)
+            continue
+        if (c := refs_md.row(line)) is None:
+            cols = None
+            if m := re.match(r"\s*[-*] +(.+)", line):
+                out.append((False, m.group(1).strip()))
+        elif all(re.fullmatch(r":?-*:?", x) for x in c) or re.fullmatch(r"F\d+", c[0]):  # 区切りと、出典の表の事実
+            continue
+        elif cols == list(refs_md.SRC_COLS):
+            out.append((True, dict(zip(refs_md.SRC_COLS, c + [""] * len(refs_md.SRC_COLS)))))
+        else:
+            out.append((False, " — ".join(x for x in c if x)))
+    return out
+
+
+def ledger_json(f, today):
+    """資料のフォルダ f の前の台帳から作る references.json の中身と、知らせる行。"""
+    d, notes, src = {"apiVersion": "references/v1", "kind": "references", "references": {}, "facts": {}}, [], {}
+    text = (f / "references.md").read_text(encoding="utf-8") if (f / "references.md").is_file() else ""
+    n = 0
+    for new, r in legacy_rows(text):
+        if new:
+            sid = r["ID"]
+            if sid in src or not LEDGER_ID.fullmatch(sid):
+                k = 2
+                while f"{sid}-{k}" in src:
+                    k += 1
+                notes.append(f"出典の ID「{sid}」が重なるか ID の形でないので {(sid := (sid if LEDGER_ID.fullmatch(sid) else 'S') + f'-{k}')} にした")
+            loc = " ".join(r["場所"].split())
+            e = {"title": " ".join(r["名前"].split()) or loc or sid}
+            if loc:
+                e["location"] = loc
+            if r["種類"] in SRC_CAT:
+                e["category"] = SRC_CAT[r["種類"]]
+            elif r["種類"]:
+                notes.append(f"{sid} の種類「{r['種類']}」は移す先がないので書いていない")
+            if r["社外"] in ("可", "不可"):
+                e["public"] = r["社外"] == "可"
+            for col, k in (("確かめた日", "checkedAt"), ("元の更新日", "updatedAt")):
+                if v := real_date(r[col].strip(), today):
+                    e[k] = v
+            if u := " ".join(r["使い道"].split()):
+                e["note"] = u
+        else:
+            n += 1
+            body = " ".join(r.split())
+            sid = f"L{n}"
+            e = {"title": body if len(body) <= 200 else body[:200] + "…"}
+            if ks := refs_md.URL.findall(body) or refs_md.MTG.findall(body):
+                e["location"] = ks[0]
+            if len(body) > 200:
+                e["note"] = body
+            if dates := [x for x in refs_md.DATE.findall(body) if real_date(x, today)]:
+                e["checkedAt"] = max(dates)
+        src[sid] = e
+    d["references"] = src
+    rows = refs_md.facts(f)
+    if rows and rows[0]["_legacy"]:
+        notes.append(f"{rows[0]['_file']} の「出典の表」は ID の列のない前の形なので、移していない（そのまま残す）")
+        rows = []
+    by = {r["ID"]: r for r in rows}
+    def basis(r, seen=()):
+        s = [x for x in refs_md.ids(r["出典"]) if x in src]
+        for x in refs_md.ids(r["出典"], "F"):
+            if x in by and x not in seen:
+                s += basis(by[x], (*seen, r["ID"]))
+        return list(dict.fromkeys(s))
+    for r in rows:
+        fid = r["ID"]
+        if fid in d["facts"]:
+            notes.append(f"事実の ID「{fid}」が重なる（あとの行を残した）")
+        kind = FACT_CAT.get(r["種類"])
+        if not kind:
+            notes.append(f"{fid} の種類「{r['種類']}」は移す先がないので number にした（直す）")
+            kind = "number"
+        e = {"claim": " ".join(r["言うこと"].split()) or fid, "category": kind}
+        if kind != "hypothesis":
+            if miss := [x for x in refs_md.ids(r["出典"]) if x not in src]:
+                notes.append(f"{fid} の出典 {', '.join(miss)} は references.md にないので外した")
+            cell = " ".join(r["出典"].split())
+            if refs_ := basis(r):
+                e["basis"] = {"refs": refs_}
+                if cell and refs_md.ID_RUN.sub("", cell).strip():
+                    e["basis"]["note"] = cell
+            else:
+                notes.append(f"{fid} に出典がない（kumu lint が ref/sourceless-fact に出す）")
+            e["status"] = FACT_STATUS.get(refs_md.state(r["確認"]), "unverified")
+        d["facts"][fid] = e
+    return d, notes
+
+
+def ledger_errors(d):
+    """kumu が読めない形（ID・空の題・2 行の文・日付・知らない出典）。"""
+    errs = [f"ID「{k}」" for m in ("references", "facts") for k in d[m] if not LEDGER_ID.fullmatch(k)]
+    for k, r in d["references"].items():
+        errs += [f"{k} の {c}" for c in ("title", "location", "note") if c in r and (not str(r[c]).strip() or "\n" in str(r[c]))]
+        errs += [f"{k} の {c}" for c in ("checkedAt", "updatedAt") if c in r and not real_date(r[c], "9999-12-31")]
+    errs += [f"{k} の basis.refs {x}" for k, r in d["facts"].items() for x in r.get("basis", {}).get("refs", []) if x not in d["references"]]
+    return errs
+
+
+def prepare_ledger(ws, f, today):
+    """check と apply が同じ条件で移せるかを見る。書き換える前の内容と、移せない理由を返す。"""
+    rel = f.relative_to(ws).as_posix()
+    if (f / LEDGER).exists():
+        return None, f"要判断: {rel} に references.json がもうあるので、references.md と「出典の表」を移していない。中身を references.json に寄せてから、references.md を消し「出典の表」の中身を消す"
+    try:
+        sec = refs_md.fact_section(f)
+        supplements = set()
+        root = f.resolve()
+        if sec:
+            for name in re.findall(r"`([^`]+\.md)`", "\n".join(sec[1][sec[2]:sec[3]])):
+                for p in (f / name, f / "build" / name):
+                    if p.is_file() and (resolved := p.resolve()).is_relative_to(root):
+                        supplements.add(resolved.relative_to(root).as_posix())
+                        break
+        if supplements:
+            return None, f"要判断: {rel} の出典の表は補足の Markdown（{', '.join(sorted(supplements))}）も参照する。数字と根拠を references.json の facts に手で移すまで、台帳と構成案を変えない"
+        d, notes = ledger_json(f, today)
+    except UnicodeDecodeError as e:
+        return None, f"要判断: {rel} の references.md か構成案が UTF-8 で読めないので、移していない（{e}）"
+    if errs := ledger_errors(d):
+        return None, f"要判断: {rel} の台帳を references.json にすると kumu が読めない形になる（{'・'.join(errs[:5])}）。references.md を直してから apply を回し直す"
+    return (sec, d, notes), None
+
+
+def ledger_plan(ws):
+    today = time.strftime("%Y-%m-%d")
+    out = []
+    for f in ledger_folders(ws):
+        _, problem = prepare_ledger(ws, f, today)
+        out.append(problem or f"移す: {f.relative_to(ws)}/ の references.md と「出典の表」 → references.json（前のものは .desk/migrate/ に控える）")
+    return out
+
+
+def move_ledgers(ws):
+    """2026-12-11: 資料のフォルダの references.md と、構成案の「出典の表」を references.json（kumu の references/v1）にする。前のものは .desk/migrate/ に控え、
+    references.md は控えに移し、構成案の「出典の表」は見出しを残して中身を 1 行にする。references.json がもうあるフォルダは変えない（要判断）。何度回してもよい。"""
+    out, today = [], time.strftime("%Y-%m-%d")
+    folders = ledger_folders(ws)
+    if not folders:
+        return []
+    bk = ws / ".desk" / "migrate" / f"references_md_{time.strftime('%Y%m%d-%H%M%S')}"
+    n = 1
+    while bk.exists():
+        n += 1
+        bk = bk.with_name(f"{bk.name.split('_')[0]}_md_{time.strftime('%Y%m%d-%H%M%S')}_{n}")
+    done = 0
+    for f in folders:
+        rel = f.relative_to(ws).as_posix()
+        prepared, problem = prepare_ledger(ws, f, today)
+        if problem:
+            out.append(problem)
+            continue
+        sec, d, notes = prepared
+        (dst := bk / rel).mkdir(parents=True, exist_ok=True)
+        (f / LEDGER).write_text(json.dumps(d, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+        if (f / "references.md").is_file():
+            shutil.move(f / "references.md", dst / "references.md")
+        if sec and sec[0].name != "references.md" and d["facts"]:
+            p, lines, a, z = sec
+            shutil.copy2(p, dst / p.name)
+            p.write_text("\n".join(lines[:a + 1] + ["", MOVED_FACTS, ""] + lines[z:]).rstrip("\n") + "\n", encoding="utf-8")
+        done += 1
+        out.append(f"移した: {rel} の台帳 → {rel}/references.json（出典 {len(d['references'])} 件・事実 {len(d['facts'])} 件）"
+                   + (f"。{'。'.join(notes)}" if notes else ""))
+    if done:
+        out.insert(0, f"控え: {bk.relative_to(ws)}（前の references.md と、「出典の表」を書き換える前の構成案）")
+    return out
+
+
+def drop_index(ws):
+    """2026-12-11: refs.py index が作った references_index.md をやめる（前の出典は references.json を grep で探す）。.desk/migrate/ に控えて消し、
+    .desk/index.sha256・index.lock も消す。手で書いた前の形の索引は、先に move_index が分けて作り直したものになる。"""
+    p = ws / refs_md.INDEX
+    if not (p.is_file() and refs_md.generated(p)):
+        return []
+    (bk := ws / ".desk" / "migrate").mkdir(parents=True, exist_ok=True)
+    keep = bk / f"references_index_{time.strftime('%Y%m%d-%H%M%S')}_generated.md"
+    n = 1
+    while keep.exists():
+        n += 1
+        keep = keep.with_name(f"references_index_{time.strftime('%Y%m%d-%H%M%S')}_generated_{n}.md")
+    shutil.move(p, keep)
+    for x in ("index.sha256", "index.lock"):
+        (ws / ".desk" / x).unlink(missing_ok=True)
+    return [f"消した: references_index.md（作った索引。もう使わない。前の出典は kumu refs-search <語> Customers Internal Research で探す）。控え: {keep.relative_to(ws)}"]
 
 
 def move_data(ws):
@@ -781,7 +1012,7 @@ def unresolved(ws):
     if not (ws / ".desk" / "ledger.jsonl").is_file():
         return []
     cs, ps, _, _ = ledger.state(ws)
-    skills = {p.parent.name for p in PLUGIN.glob("*/SKILL.md")}
+    skills = {p.parent.name for p in PLUGIN.glob("*/SKILL.md")} | {"build-slides"}  # kumu への移行は別の段で扱う
     vals = [(c["id"], "to", c.get("to")) for c in cs.values()] + [(q["id"], "file", q.get("file")) for q in ps.values() if q.get("plugin") and q.get("status") == "未適用"]
     out, rename = [], targets_1104(ws)[0]
     for i, k, v in vals:
@@ -811,7 +1042,9 @@ def needs(ws):
     """前の版のまま残っているもの（移すもの・書き換えるもの・要判断）。check が出すものと同じ範囲で、selftest が「移しきった」を確かめるのに使う（desk-init の doctor.py は check を回す）。"""
     moves, edit, _, _ = plan(ws)
     return ([str(a.relative_to(ws)) for a, _ in data_moves(ws)] + [".desk/scout/（desk-crawl の .desk/crawl/ へ）"] * (ws / ".desk" / "scout").is_dir()
-            + [f"{refs.INDEX}（手で書いた前の形。refs.py index が作るものにする）"] * (not refs.generated(ws / refs.INDEX))
+            + [f"{refs_md.INDEX}（手で書いた前の形。分けてから消す）"] * (not refs_md.generated(ws / refs_md.INDEX))
+            + [f"{refs_md.INDEX}（作った索引。もう使わない）"] * ((ws / refs_md.INDEX).is_file() and refs_md.generated(ws / refs_md.INDEX))
+            + [f"{f.relative_to(ws)}/（references.json へ）" for f in ledger_folders(ws)]
             + [f"rules/{f.relative_to(ws / 'rules')}" for f, _ in moves] + [str(p.relative_to(ws)) for p in edit]
             + [f"{p.relative_to(ws)}（frontmatter）" for p, _ in fronts(ws, {f for f, _ in moves})]
             + [f"台帳の {i} の変更先（{a} → {b or '要判断'}）" for i, a, b, _ in relinks(ws)] + id_needs(ws)
@@ -1156,7 +1389,7 @@ def to_recipes(ws, backup):
 
 def apply(ws):
     dangling = ledger_asks(ws)  # 台帳を書き換える前に（書き換えたあとは、今の形の値と見分けられない）
-    data = move_data(ws) + move_scout(ws) + move_index(ws)  # 台帳（.desk/ledger.jsonl）を書き換える前に、名前を今の版にする
+    data = move_data(ws) + move_scout(ws) + move_index(ws) + move_ledgers(ws) + drop_index(ws)  # 台帳の移しは、前の索引を分けたあとに（前の形の台帳を読む）。 台帳（.desk/ledger.jsonl）を書き換える前に、名前を今の版にする
     moves, edit, split, ws_map = plan(ws)
     # 前の名前で整理を回していた。移すもの（rules/dreaming/ のファイルか、前の名前の残る本文）があるときだけ。前の名前が何も残らなければ、登録し直したあとと見分けられない
     old_run = (ws / ".desk" / "dreaming").is_dir() and (any(src.is_relative_to(ws / "rules" / "dreaming") for src, _ in moves) or any(DREAMING.search(t) for t in strings(ws)))
@@ -1248,7 +1481,74 @@ def relink_id(ws, x, to):
     return hand_edits(ws) + strip_ids(ws, {**ids, x: to}, {x: to}) + baselines(ws) + id_asks(ws, {**ids, x: to}, {k: v for k, v in open_.items() if k != x})  # 初めの apply が、決められない ID だけで止まったときも版を残す
 
 
+
+KUMU_RESTRUCTURE = {
+    "build-slides/SKILL.md": "kumu-slides/SKILL.md",
+    **{f"build-slides/{old}.md": f"kumu-slides/references/{new}.md" for old, new in {
+        "pages": "authoring", "diagrams": "components", "commands": "authoring", "images": "authoring", "lint": "lint",
+        "themes": "themes", "template": "theme-from-deck", "template_create": "theme-from-deck", "template_fonts": "themes", "template_dark": "themes",
+        "api": "google-slides", "legacy": "google-slides"}.items()},
+    **{f"build-slides/scripts/{name}": f"{owner}/scripts/{name}" for name, owner in desk.SHARED.items() if owner != "desk-init"},
+}
+
+
+def kumu_rewrite(text):
+    """スキルの資料への参照だけを替える。ワークスペースのパスと廃止したコマンドは勝手に替えない。"""
+    def outside(value):
+        for old, new in sorted(KUMU_RESTRUCTURE.items(), key=lambda x: -len(x[0])):
+            value = re.sub(rf"(?<![A-Za-z0-9_.-]){re.escape(old)}(?![A-Za-z0-9_./-])", new, value)
+        return re.sub(r"(?<![A-Za-z0-9_/-])build-slides(?![A-Za-z0-9_/-])", "kumu-slides", value)
+    out, start = [], 0
+    for m in re.finditer(WS_PATH, text):
+        out += [outside(text[start:m.start()]), m[0]]
+        start = m.end()
+    return "".join(out) + outside(text[start:])
+
+
+def kumu_migrate(ws, apply=False):
+    """本文の参照を移す。設定・テーマ・台帳の履歴・資料の原稿には触らない。"""
+    files = [p for p in texts(ws) if p.suffix == ".md"]
+    edits = [(p, text, kumu_rewrite(text)) for p in files if (text := p.read_text(encoding="utf-8")) != kumu_rewrite(text)]
+    out = [f"{'書き換える' if not apply else '書き換えた'}: {p.relative_to(ws)}" for p, _, _ in edits]
+    if apply and edits:
+        backup = Path(tempfile.mkdtemp(prefix="kumu-", dir=_kumu_backup_root(ws)))
+        for p, before, after in edits:
+            saved = backup / p.relative_to(ws)
+            saved.parent.mkdir(parents=True, exist_ok=True)
+            saved.write_text(before, encoding="utf-8")
+            p.write_text(after, encoding="utf-8")
+        out.insert(0, f"控え: {backup}")
+    out += ["テーマと brand の値は desk-migrate の Kumu migration に従って試しのテーマに移す。元の設定は残す。",
+            "build_slides.py・check_slides.py・pages.py のコマンド、前の JSON と台帳の戻し先は人が判断する。名前だけの置き換えでは動かない。"]
+    return out
+
+
+def _kumu_backup_root(ws):
+    root = ws / ".desk" / "migrate"
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def selftest_kumu():
+    assert kumu_rewrite("build-slides/pages.md") == "kumu-slides/references/authoring.md"
+    assert kumu_rewrite("build-slides/scripts/gapi.py") == "build-docs/scripts/gapi.py"
+    assert kumu_rewrite("rules/build-slides/pages.md") == "rules/build-slides/pages.md"
+    assert kumu_rewrite("build_slides.py build") == "build_slides.py build"
+    with tempfile.TemporaryDirectory() as d:
+        ws = Path(d)
+        (ws / "recipes" / "example").mkdir(parents=True)
+        recipe = ws / "recipes" / "example" / "RECIPE.md"
+        before = "---\ndescription: x\n---\nbuild-slides/pages.md\n"
+        recipe.write_text(before)
+        assert any("書き換える" in x for x in kumu_migrate(ws)) and recipe.read_text() == before
+        kumu_migrate(ws, apply=True)
+        assert recipe.read_text() == kumu_rewrite(before)
+        assert next((ws / ".desk/migrate").glob("kumu-*/recipes/example/RECIPE.md")).read_text() == before
+        assert not any("書き換える" in x for x in kumu_migrate(ws))
+
+
 def selftest():
+    selftest_kumu()
     global RECIPES
     RECIPES = False  # 前の段（2026-10-24〜27）は、rules/ の中の結果で確かめる。最後の段は selftest_recipes
     renamed = "build-slides/scripts/build_slides.py build-slides/scripts/check_slides.py"
@@ -1263,7 +1563,7 @@ def selftest():
     assert rewrite("desk-doctor で確かめる・<plugin>/skills/desk-doctor/SKILL.md・`desk-doctor`・<desk-doctor folder>/scripts/doctor.py・desk-doctor-001・my-desk-doctor・rules/desk-doctor/a.md") == \
         "desk-init で確かめる・<plugin>/skills/desk-init/doctor.md・`desk-init`・<desk-init folder>/scripts/doctor.py・desk-doctor-001・my-desk-doctor・rules/desk-doctor/a.md"  # 2026-11-05。決まりの ID・ほかの語・前の rules/ は替えない
     assert lib_target("google-slides/pages.md") == "build-slides/pages.md" == lib_target("slides-build/pages.md") and lib_target("skills/google-docs/SKILL.md") == "skills/build-docs/SKILL.md"
-    assert lib_target("../lib/gapi.py") == "build-slides/scripts/gapi.py" and lib_target("google-docs スキル") == "google-docs スキル"  # 台帳の変更先は、パスのときだけ
+    assert lib_target("../lib/gapi.py") == "build-docs/scripts/gapi.py" and lib_target("google-docs スキル") == "google-docs スキル"  # 台帳の変更先は、パスのときだけ
     assert lib_target("google-slides/pages.md（§3）") == "build-slides/pages.md（§3）" and lib_target("google-slides/assets/gcp/x.png") == "build-slides/assets/gcp/x.png"
     with tempfile.TemporaryDirectory() as tmp:  # 台帳の前の戻し先（prev）も、変更先と同じに替える（ledger.py reopen が戻す先）
         led = Path(tmp) / "ledger.jsonl"
@@ -1294,13 +1594,13 @@ def selftest():
                        '{"ts":"2026-11-03T00:00:11Z","kind":"proposal","id":"P0004","file":"google-docs/lint.md","old":"","new":"x","rule":""}\n'
                        '{"ts":"2026-11-03T00:00:12Z","kind":"proposal","id":"P0005","plugin":true,"file":"google-docs/lint.md","old":"","new":"x","rule":""}\n'
                        '{"ts":"2026-11-03T00:00:13Z","kind":"correction","id":"c-0005","to":"google-docs/lint.md","quote":"q"}\n')  # 同じ値の、両方の種類の提案がある
-        assert [x.split(": ")[0] for x in unresolved(ws)] == ["台帳の c-0002 の to"] and [x.split(" は、")[0] for x in stale_asks(ws)] == ["要判断: 台帳の戻し先 google-docs/lint.md", "要判断: 台帳の戻し先 google-docs/notes.md"]
+        assert [x.split(": ")[0] for x in unresolved(ws)] == ["台帳の c-0002 の to"] and [x.split(" は、")[0] for x in stale_asks(ws)] == ["要判断: 台帳の戻し先 google-docs/lint.md", "要判断: 台帳の戻し先 google-docs/notes.md"], (unresolved(ws), stale_asks(ws))
         led.write_text(ledger_lines(led, rewrite))
         cs, ps, _, _ = ledger.state(ws)
         assert cs["c-0001"]["to"] == ps["P0001"]["file"] == "google-docs/memo.md" and cs["c-0002"]["to"] == "build-slides/gone.md", (cs, ps)
         assert cs["c-0003"]["to"] == ps["P0002"]["file"] == "build-docs/api.md" and ps["P0003"]["file"] == "google-vids/new.md", (cs, ps)  # google-docs/ があっても、プラグインへの提案からつないだ戻し先は替える
         assert cs["c-0004"]["to"] == "google-docs/notes.md" and cs["c-0005"]["to"] == ps["P0004"]["file"] == ps["P0005"]["file"] == "google-docs/lint.md", (cs, ps)  # 両方の種類にある値は、どの欄も替えない
-        assert [x.split(" は、")[0] for x in stale_asks(ws)] == ["要判断: 台帳の戻し先 google-docs/lint.md", "要判断: 台帳の戻し先 google-docs/notes.md"] and unresolved(ws) == []  # 移したあとも、決めるまで知らせる
+        assert [x.split(" は、")[0] for x in stale_asks(ws)] == ["要判断: 台帳の戻し先 google-docs/lint.md", "要判断: 台帳の戻し先 google-docs/notes.md"], (unresolved(ws), stale_asks(ws)) and unresolved(ws) == []  # 移したあとも、決めるまで知らせる
         os.environ["DESK_CONFIG"], cwd = "", os.getcwd()
         os.chdir(ws)
         try:
@@ -1318,7 +1618,7 @@ def selftest():
     assert rewrite("vids-voice/ja.md・vids-voice/scripts/speaker_notes.py・vids-voice-ja-002・vids-voice-004・`vids-voice` の `en.md`") == "build-vids/voice_ja.md・build-vids/scripts/speaker_notes.py・vids-voice-ja-002・vids-voice-004・`build-vids` の `voice_en.md`"  # 2026-11-02。決まりの ID は替えない
     assert rewrite(SPLIT["vids-build/SKILL.md"]) == "build-vids/SKILL.md・avatars.md、build-vids/failures.md（失敗したときの節。2026-11-02）"  # 分けた先は今のファイルで知らせる
     assert rewrite("Run <plugin>/lib/ledger.py.・x:../lib/refs.py・a|../lib/desk.py") == "Run <plugin>/skills/desk-feedback/scripts/ledger.py.・x:../skills/deck-workflow/scripts/refs.py・a|../skills/desk-init/scripts/desk.py"  # 文の終わりの . と、: | のあとも
-    assert rewrite("python3 ../lib/ledger.py trace x・$D/../../lib/refs.py index・<plugin>/lib/gapi.py・<plugin>/lib/yomiyasu/scripts/yomiyasu_diff.py・mylib/desk.py") == "python3 ../skills/desk-feedback/scripts/ledger.py trace x・$D/../../skills/deck-workflow/scripts/refs.py index・<plugin>/skills/build-slides/scripts/gapi.py・<plugin>/skills/build-slides/scripts/yomiyasu/scripts/yomiyasu_diff.py・mylib/desk.py"  # 前に付いたものはそのまま
+    assert rewrite("python3 ../lib/ledger.py trace x・$D/../../lib/refs.py index・<plugin>/lib/gapi.py・<plugin>/lib/yomiyasu/scripts/yomiyasu_diff.py・mylib/desk.py") == "python3 ../skills/desk-feedback/scripts/ledger.py trace x・$D/../../skills/deck-workflow/scripts/refs.py index・<plugin>/skills/build-docs/scripts/gapi.py・<plugin>/skills/build-slides/scripts/yomiyasu/scripts/yomiyasu_diff.py・mylib/desk.py"  # 前に付いたものはそのまま
     assert rewrite("<plugin>/lib/yomiyasu/scripts/yomiyasu_diff.py・<plugin>/lib/yomiyasu/SKILL.md") == "<plugin>/skills/build-slides/scripts/yomiyasu/scripts/yomiyasu_diff.py・<plugin>/lib/yomiyasu/SKILL.md"  # 写したものだけ替える
     with tempfile.TemporaryDirectory() as t:  # 台帳の変更先で、書き換えたあとも今のファイルにないものは知らせる（文の中のパスは確かめない）
         (Path(t) / "desk.toml").write_text("")
@@ -1372,16 +1672,16 @@ def selftest():
         (Path(t) / "l.jsonl").write_text('{"kind": "review", "rule": "../lib/textlint.py"}\n{"kind": "correction", "to": "../lib/textlint.py"}\n{"kind": "review", "rule": "slides-visual-012"}\n'
                                          '{"kind": "applied", "prev": {"c-0001": "../lib/textlint.py"}, "fix": "python3 ../lib/textlint.py --stats"}\n')
         got = [json.loads(x) for x in ledger_lines(Path(t) / "l.jsonl", rewrite).splitlines()]
-        assert got[0]["rule"] == got[1]["to"] == got[3]["prev"]["c-0001"] == "build-slides/scripts/textlint.py" and got[2]["rule"] == "slides-visual-012", got
-        assert got[3]["fix"] == "python3 ../skills/build-slides/scripts/textlint.py --stats", got  # 文の中は文の替え（前に付いたものはそのまま）
+        assert got[0]["rule"] == got[1]["to"] == got[3]["prev"]["c-0001"] == "build-docs/scripts/textlint.py" and got[2]["rule"] == "slides-visual-012", got
+        assert got[3]["fix"] == "python3 ../skills/build-docs/scripts/textlint.py --stats", got  # 文の中は文の替え（前に付いたものはそのまま）
     assert rewrite("src/lib/sheet.py・`lib/desk.py`・a/../lib/desk.py") == "src/lib/sheet.py・`lib/desk.py`・a/../lib/desk.py"  # プラグインのものと分からない lib/ は替えない
     assert dead_glob("vids-voice/**/*.md") and rewrite("vids-voice/**/*.md・vids-voice/*・vids-voice/**/*.py") == "vids-voice/**/*.md・vids-voice/*・vids-voice/**/*.py"  # フォルダをまたぐ glob も、md でない glob も
     assert rewrite("`vids-voice` → steps・vids-voice/S*.md") == "`build-vids` → voiceover scripts: steps・vids-voice/S*.md" and dead_glob("vids-voice/S*.md")
     assert rewrite("<vids-voice folder>/SKILL.md・<スキル vids-voice のフォルダ>/ja.md・`vids-voice`の`SKILL.md`・vids-voice → steps・<vids-voice folder>/scripts/speaker_notes.py") == (
         "<build-vids folder>/voice.md・<スキル build-vids のフォルダ>/voice_ja.md・`build-vids` の `voice.md`・`build-vids` → voiceover scripts: steps・<build-vids folder>/scripts/speaker_notes.py")  # 台本のファイルは、どの書き方でも voice の方へ
-    assert dead_glob("vids-voice/ja*.md") and dead_glob("vids-voice/*.md") and not dead_glob("slides-build/pages*.md") and rewrite("vids-voice/ja*.md") == "vids-voice/ja*.md"  # 今のどれにも当たらない glob は残して知らせる
+    assert dead_glob("vids-voice/ja*.md") and dead_glob("vids-voice/*.md") and dead_glob("slides-build/pages*.md") and rewrite("vids-voice/ja*.md") == "vids-voice/ja*.md"  # 今のどれにも当たらない glob は残して知らせる
     assert rewrite("deck-practices/rules.md と `slides-template` の create.md") == "desk-feedback/routing.md と `build-slides` の template_create.md"
-    assert rewrite("deck-practices/scripts/brand.py") == "deck-practices/scripts/brand.py" and lib_target("deck-practices/scripts/brand.py") == "build-slides/scripts/brand.py" == lib_target("../lib/brand.py")  # 2026-11-02 に lib/ から持ち主の scripts/ へ。まるごと一致で替えるのは台帳の変更先の欄だけ（変更案の文は、ワークスペースの文と同じに保つ）
+    assert rewrite("deck-practices/scripts/brand.py") == "deck-practices/scripts/brand.py" and lib_target("deck-practices/scripts/brand.py") == "build-docs/scripts/brand.py" == lib_target("../lib/brand.py")  # 2026-11-02 に lib/ から持ち主の scripts/ へ。まるごと一致で替えるのは台帳の変更先の欄だけ（変更案の文は、ワークスペースの文と同じに保つ）
     assert rewrite("deck-practices/content*.md・slides-build/visual*.md・deck-practices/*.md") == "deck-practices/content*.md・slides-build/visual*.md・deck-workflow/*.md"  # 書き換えると今のどれにも当たらない glob は残す
     with tempfile.TemporaryDirectory() as d:  # needs → apply → needs。台帳の変更案は文と同じまま、変更先は lib/ へ。直せない前の参照は、移したあとも知らせ続ける
         w = Path(d)
@@ -1394,7 +1694,7 @@ def selftest():
         before = needs(w)
         out = apply(w)
         led = {r["id"]: r for r in map(json.loads, (w / ".desk" / "ledger.jsonl").read_text().splitlines()) if r.get("kind") == "proposal"}
-        assert led["P0001"]["old"] in (w / "AGENTS.md").read_text() and led["P0002"]["file"] == "build-slides/scripts/brand.py", led  # 2026-11-02 に lib/ から持ち主の scripts/ へ
+        assert led["P0001"]["old"] in (w / "AGENTS.md").read_text() and led["P0002"]["file"] == "build-docs/scripts/brand.py", led  # 2026-11-02 に lib/ から持ち主の scripts/ へ
         assert "deck-practices/content*.md" in (w / "AGENTS.md").read_text() and any("前のファイルへの glob" in x for x in before) and any("前のファイルへの glob" in x for x in needs(w)), (before, needs(w))
         assert any(o.startswith("要判断: AGENTS.md:1: deck-practices/content*.md") for o in out), out
         (w / "AGENTS.md").write_text("python3 $K/deck-practices/scripts/desk.py\n")
@@ -1754,7 +2054,101 @@ def selftest():
     RECIPES = True
     selftest_recipes()
     selftest_index()
+    selftest_ledgers()
     print("selftest ok")
+
+
+def selftest_ledgers():
+    """2026-12-11: references.md と「出典の表」を references.json に、作った索引を消す。何度回してもよい。"""
+    with tempfile.TemporaryDirectory() as tmp:
+        ws = Path(tmp)
+        put = lambda rel, text: ((ws / rel).parent.mkdir(parents=True, exist_ok=True), (ws / rel).write_text(text))
+        put("desk.toml", "")
+        head = "| " + " | ".join(refs_md.SRC_COLS) + " |\n|" + "---|" * len(refs_md.SRC_COLS) + "\n"
+        put("Customers/A/x/references.md", refs_md.HEAD + head
+            + "| S1 | Regions | https://docs.example.com/regions | 公式 | 2026-10-01 | 2026-10-20 | 可 | 表 |\n"
+            "| S2 |  | dahlia://meetings/mtg_01abc | 会議 | 不明 | 2026-10-21 | 不可 |  |\n| S3 | 口頭 | ユーザー（会話） | 推測 | 2099-01-01 | 2026-10-21 | 不可 |  |\n"
+            "\n- [前の行](https://old.example.com) — 2026-09-01 に見た " + "あ" * 250 + "\n")
+        put("Customers/A/x/構成案.md", "# 構成案\n\n## 出典の表\n\n| ID | 言うこと | 種類 | 出典 | 確認 |\n|---|---|---|---|---|\n"
+            "| F1 | 東京で使える | 提供 | S1 の Regions の表 | 照合済 |\n| F2 | 48 件 | 数字 | S2 | 済 |\n| F3 | 3.2 倍 | 計算 | F2÷F4（48÷15） | 未 |\n"
+            "| F4 | 15 件 | 数字 | S9 |  |\n| F5 | 4 つの型 | 見立て | - | - |\n\n## 流用元\n\n- なし\n")
+        put("Internal/y/references.md", "- [M](https://m.example.com) — 前の形の台帳\n- 定例 Dahlia: mtg_01def\n")
+        put("Internal/y/構成案.md", "## 出典の表\n\n| 値 | 出典 |\n|---|---|\n| 1 件 | M |\n")
+        put("Internal/z/references.md", "- [N](https://n.example.com)\n")
+        put("Internal/z/references.json", "{}\n")  # もうあるものは上書きしない
+        put("Research/references.md", "## 前の索引から移したもの\n\n- [R](https://r.example.com) — 2026-10-22\n")
+        put(refs_md.INDEX, "")
+        assert refs_md.index(ws, today="2026-10-29") is not None and refs_md.generated(ws / refs_md.INDEX)
+        old = {k for f in refs_md.ledgers(ws) for k in refs_md.keys(f.read_text())}
+        assert {"mtg_01abc", "mtg_01def", "https://m.example.com"} <= old and any("出典の表" in x or "references.json" in x for x in needs(ws))
+        out = apply(ws)
+        j = json.loads((ws / "Customers/A/x/references.json").read_text())
+        r, f = j["references"], j["facts"]
+        assert j["apiVersion"] == "references/v1" and r["S1"] == {"title": "Regions", "location": "https://docs.example.com/regions", "category": "official", "public": True,
+                                                                  "checkedAt": "2026-10-20", "updatedAt": "2026-10-01", "note": "表"}
+        assert r["S2"]["title"] == "dahlia://meetings/mtg_01abc" and "updatedAt" not in r["S2"] and r["S2"]["public"] is False  # 空の名前は場所、「不明」は書かない
+        assert "category" not in r["S3"] and "updatedAt" not in r["S3"]  # 知らない種類と先の日付は書かない
+        assert r["L1"]["location"] == "https://old.example.com" and r["L1"]["title"].endswith("…") and len(r["L1"]["note"]) > 200 and r["L1"]["checkedAt"] == "2026-09-01"
+        assert f["F1"] == {"claim": "東京で使える", "category": "availability", "basis": {"refs": ["S1"], "note": "S1 の Regions の表"}, "status": "verified"}
+        assert f["F2"] == {"claim": "48 件", "category": "number", "basis": {"refs": ["S2"]}, "status": "checked"}
+        assert f["F3"]["basis"] == {"refs": ["S2"], "note": "F2÷F4（48÷15）"} and f["F3"]["status"] == "unverified"  # 計算は使った事実の出典（F4 の S9 はない）
+        assert "basis" not in f["F4"] and f["F5"] == {"claim": "4 つの型", "category": "hypothesis"}
+        assert any("F4 の出典 S9 は references.md にない" in x and "F4 に出典がない" in x and "S3 の種類「推測」" in x for x in out), out
+        assert (ws / "Customers/A/x/構成案.md").read_text() == "# 構成案\n\n## 出典の表\n\n" + MOVED_FACTS + "\n\n## 流用元\n\n- なし\n"
+        bk = next((ws / ".desk" / "migrate").glob("references_md_*"))
+        assert (bk / "Customers/A/x/references.md").is_file() and "| F1 |" in (bk / "Customers/A/x/構成案.md").read_text() and not (ws / "Customers/A/x/references.md").exists()
+        y = json.loads((ws / "Internal/y/references.json").read_text())
+        assert y["facts"] == {} and [v.get("location") for v in y["references"].values()] == ["https://m.example.com", "mtg_01def"]
+        assert any("Internal/y" in x and "ID の列のない前の形" in x for x in out) and "| 1 件 | M |" in (ws / "Internal/y/構成案.md").read_text()  # 前の形の表は残す
+        assert (ws / "Internal/z/references.json").read_text() == "{}\n" and (ws / "Internal/z/references.md").is_file() and any(x.startswith("要判断: Internal/z") for x in out)
+        assert (ws / "Research/references.json").is_file() and not (ws / refs_md.INDEX).exists() and not (ws / ".desk" / "index.sha256").exists()
+        assert any(x.startswith("消した: references_index.md") for x in out) and list((ws / ".desk" / "migrate").glob("references_index_*_generated.md"))
+        new = {k for p in ws.rglob("references.json") for e in json.loads(p.read_text()).get("references", {}).values() for v in e.values() for k in refs_md.keys(str(v))}
+        assert old - new <= {"https://n.example.com"}, old - new  # 前の台帳の URL と会議の ID は、どれも references.json にある（もうあるフォルダは移さない）
+        again = apply(ws)
+        assert again == [x for x in out if x.startswith("要判断: Internal/z")], again  # 2 回目は、決めていない要判断だけ
+        (ws / "Internal/z/references.md").unlink()
+        assert apply(ws) == ["移すものはない（今の版）"] and not needs(ws)
+        put("Internal/w/構成案.md", "## 出典の表\n\n| ID | 言うこと | 種類 | 出典 | 確認 |\n|---|---|---|---|---|\n| F1 | a | 数字 | S1 | 済 |\n| F1 | b\\nc | 数字 | S1 | 済 |\n")
+        assert any("事実の ID「F1」が重なる" in x for x in apply(ws)) and json.loads((ws / "Internal/w/references.json").read_text())["facts"]["F1"]["claim"] == "b\\nc"
+        put("Internal/v/references.md", head + "| S1 | a | https://a.example.com | 公式 | 2026-02-30 | 2026-10-01 | 可 |  |\n| S1 | b | https://b.example.com | 公式 | 不明 | 2026-10-01 | 可 |  |\n")
+        o = apply(ws)
+        v = json.loads((ws / "Internal/v/references.json").read_text())["references"]
+        assert set(v) == {"S1", "S1-2"} and "updatedAt" not in v["S1"] and any("S1-2 にした" in x for x in o), o  # 重なる ID は名前を替えて残す。ない日付は書かない
+        assert ledger_errors({"references": {"S 1": {"title": ""}}, "facts": {"F1": {"basis": {"refs": ["S9"]}}}}) == ["ID「S 1」", "S 1 の title", "F1 の basis.refs S9"]
+        for name, in_ledger, with_table in (("supplement", False, True), ("only-supplement", False, False), ("ledger-supplement", True, True),
+                                           ("alias-supplement", False, True), ("fallback-supplement", False, True)):
+            folder = ws / "Internal" / name
+            folder.mkdir()
+            (folder / "build").mkdir()
+            (folder / "build/README_data.md").write_text("| 1,200 件 | data.json |\n")
+            ref = "build/README_data.md"
+            if name == "alias-supplement":
+                alias = ws / "material-alias"
+                alias.symlink_to(folder, target_is_directory=True)
+                ref = str(alias / ref)
+            elif name == "fallback-supplement":
+                ref = "README_data.md"
+            section = f"\n## 出典の表\n\n`{ref}` の数字も使う。\n"
+            if with_table:
+                section += "\n| ID | 言うこと | 種類 | 出典 | 確認 |\n|---|---|---|---|---|\n| F1 | 48 件 | 数字 | S1 | 済 |\n"
+            (folder / "references.md").write_text(refs_md.HEAD + head + "| S1 | 元データ | build/data.csv | データ | 不明 | 不明 | 不可 |  |\n" + (section if in_ledger else ""))
+            if not in_ledger:
+                (folder / "構成案.md").write_text("# 構成案\n" + section)
+            assert "1,200 件" in refs_md.facts_text(folder)
+            before = {p.relative_to(folder): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+            later = ws / "Internal" / f"zz-after-{name}"
+            later.mkdir()
+            (later / "references.md").write_text("- [資料](https://example.com)\n")
+            for _ in range(2):
+                planned = next(line for line in ledger_plan(ws) if f"Internal/{name} の出典の表" in line)
+                assert planned.startswith("要判断:") and "build/README_data.md" in planned, planned
+                out = move_ledgers(ws)
+                assert planned in out, out
+                assert (later / "references.json").is_file() and not (later / "references.md").exists()
+                assert planned in ledger_plan(ws)
+                assert before == {p.relative_to(folder): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+        return ws / "Customers/A/x/references.json"
 
 
 def selftest_index():
@@ -1763,10 +2157,10 @@ def selftest_index():
         ws = Path(tmp)
         put = lambda rel, text: ((ws / rel).parent.mkdir(parents=True, exist_ok=True), (ws / rel).write_text(text))
         put("desk.toml", "")
-        put("Customers/A/x/references.md", refs.HEAD + "| " + " | ".join(refs.SRC_COLS) + " |\n|" + "---|" * len(refs.SRC_COLS) + "\n"
+        put("Customers/A/x/references.md", refs_md.HEAD + "| " + " | ".join(refs_md.SRC_COLS) + " |\n|" + "---|" * len(refs_md.SRC_COLS) + "\n"
             "| S1 | A の docs | https://docs.example.com/a | 公式 | 2026-10-01 | 2026-10-20 | 可 |  |\n| S2 | B | https://b.example.com | 記事 | 不明 | 2026-10-20 | 可 | p.2 |\n")
         put("Internal/y/references.md", "- [M](https://m.example.com) — 前の形の台帳\n")
-        put(refs.INDEX, "# 参考資料の索引\n\n- 探すとき: `grep -n <語> references_index.md`。\n- 書き方: `- [資料名](URL) — 観点`\n"
+        put(refs_md.INDEX, "# 参考資料の索引\n\n- 探すとき: `grep -n <語> references_index.md`。\n- 書き方: `- [資料名](URL) — 観点`\n"
             "- [前の行](https://pre.example.com) — 説明の中に差し込まれた行\n\n## 製品\n\n"
             "- [A docs](https://docs.example.com/a) — 【公開】・2026-10-20。観点: 表の形\n- [B](https://b.example.com) — 観点: 使い道が書いてある\n"
             "- [M](https://m.example.com)・[C](https://c.example.com) — 片方だけ台帳にある\n- [D（調査）](Research/d_20261020.md) — 【社内】。観点: 調べもの\n"
@@ -1774,7 +2168,7 @@ def selftest_index():
             "- A 社（`Customers/A/`）: [A](https://drive.google.com/drive/folders/AAAAAAAAAAAAAAAAAAAAAAAA)\n"
             "  - 上げた: `Customers/A/x` → [20261020_A](https://docs.google.com/presentation/d/BBBBBBBBBBBBBBBBBBBBBBBB/edit)\n\n"
             "## 会議\n\n`- [<顧客>: <会議の名前>](<会議の ID>) — 観点`\n- [A: 定例](Dahlia: mtg_01abc) — 【社内】・2026-10-21\n")
-        before = (ws / refs.INDEX).read_text()
+        before = (ws / refs_md.INDEX).read_text()
         drive, moved, dropped, skipped = index_plan(ws)
         assert [x for x in drive if x.strip()][-1].startswith("  - 上げた:") and [x[:6] for x in skipped] == ["# 参考資料", "- 探すとき", "- 書き方:", "上げた資料は", "`- [<顧"]  # 頭の説明と、前の雛形の書き方の例は移さない
         moved, dropped, stuck = settle(ws, moved, dropped, "2026-10-29")
@@ -1788,27 +2182,27 @@ def selftest_index():
         assert d.startswith("# Google Drive の置き場所") and "  - 上げた: `Customers/A/x`" in d and "<名前>](URL)` で足す" not in d and d.rstrip().endswith(MARK)  # 前の雛形の書き方の例は写さない
         r = (ws / "Research" / "references.md").read_text()
         assert "### 製品" in r and all(s in r for s in ("- [M](https://m.example.com)・[C]", "- 使わなかったもの: E（数字が古い）", "mtg_01abc")) and "grep -n" not in r and r.rstrip().endswith(MARK)
-        src = refs.sources((ws / "Customers/A/x/references.md").read_text())[1]
+        src = refs_md.sources((ws / "Customers/A/x/references.md").read_text())[1]
         assert src["S1"]["使い道"] == "【公開】・2026-10-20。観点: 表の形" and src["S2"]["使い道"] == "p.2"  # 空の使い道だけに写す
         (q := Path(tmp) / "w" / "Internal" / "q").mkdir(parents=True)
-        (q / "references.md").write_text(refs.HEAD + "| " + " | ".join(refs.SRC_COLS) + " |\n|" + "---|" * len(refs.SRC_COLS) + "\n| S1 | W | https://w.example.org/Foo_(bar) | 記事 | 不明 | 2026-10-01 | 可 |  |\n")
+        (q / "references.md").write_text(refs_md.HEAD + "| " + " | ".join(refs_md.SRC_COLS) + " |\n|" + "---|" * len(refs_md.SRC_COLS) + "\n| S1 | W | https://w.example.org/Foo_(bar) | 記事 | 不明 | 2026-10-01 | 可 |  |\n")
         assert fill_uses(Path(tmp) / "w", ["- [W](https://w.example.org/Foo_(bar)) — 観点 W"]) == [("Internal/q/references.md", "S1", "観点 W")]  # 括弧のある URL のリンクも、切れ端を残さずに外して写す
-        t = (ws / refs.INDEX).read_text()
-        assert refs.generated(ws / refs.INDEX) and "- [A の docs](https://docs.example.com/a) — 公式・社外可・2026-10-20。【公開】・2026-10-20。観点: 表の形（Customers/A/x）" in t
+        t = (ws / refs_md.INDEX).read_text()
+        assert refs_md.generated(ws / refs_md.INDEX) and "- [A の docs](https://docs.example.com/a) — 公式・社外可・2026-10-20。【公開】・2026-10-20。観点: 表の形（Customers/A/x）" in t
         assert "- [M](https://m.example.com)・[C](https://c.example.com) — 片方だけ台帳にある（Research、Internal/y）" in t and "Google Drive" not in t.split("に作った）")[1]
-        assert move_index(ws) == [] and not any("references_index" in x for x in needs(ws))  # 2 回目は何もしない
+        assert move_index(ws) == [] and not any("手で書いた" in x for x in needs(ws))  # 2 回目は何もしない（作った索引と台帳は、2026-12-11 の段が移す）
         dl = next((ws / ".desk" / "migrate").glob("*_dropped.md")).read_text()
         assert "## 使い道に写した台帳の行" in dl and "- Customers/A/x/references.md S1: 【公開】・2026-10-20。観点: 表の形" in dl and "## 移さなかった行" in dl and "- 探すとき:" in dl  # 戻すときに消す行と、移さなかった行
         (ws / DRIVE).write_text(d.replace("  - 上げた: `Customers/A/x`", "  - 上げた（直した）: `Customers/A/x`"))  # 人が 1 行直したあとに
-        shutil.copy2(next((ws / ".desk" / "migrate").glob("references_index_*[0-9].md")), ws / refs.INDEX)  # 消す前に止まった apply か、控えを戻した
+        shutil.copy2(next((ws / ".desk" / "migrate").glob("references_index_*[0-9].md")), ws / refs_md.INDEX)  # 消す前に止まった apply か、控えを戻した
         again = move_index(ws)
-        assert sum(x.startswith("移していない（もう移してある") for x in again) == 2 and refs.generated(ws / refs.INDEX), again  # 印があれば足さない
+        assert sum(x.startswith("移していない（もう移してある") for x in again) == 2 and refs_md.generated(ws / refs_md.INDEX), again  # 印があれば足さない
         assert (ws / DRIVE).read_text().count("- A 社") == 1 and (ws / "Research" / "references.md").read_text().count("使わなかったもの: E") == 1 and "### 製品" in r and (ws / "Research" / "references.md").read_text().count("## 前の索引から移したもの") == 1
         assert len(list((ws / ".desk" / "migrate").glob("*_dropped.md"))) == 2 and len(list((ws / ".desk" / "migrate").glob("references_index_*[0-9].md"))) == 2  # 同じ秒でも前の控えを上書きしない
-        shutil.copy2(next((ws / ".desk" / "migrate").glob("references_index_*[0-9].md")), ws / refs.INDEX)
-        put("Customers/A/x/references.md", refs.HEAD + "| " + " | ".join(refs.SRC_COLS) + " |\n|" + "---|" * len(refs.SRC_COLS) + "\n")  # 台帳の行を消したあとに回し直す
+        shutil.copy2(next((ws / ".desk" / "migrate").glob("references_index_*[0-9].md")), ws / refs_md.INDEX)
+        put("Customers/A/x/references.md", refs_md.HEAD + "| " + " | ".join(refs_md.SRC_COLS) + " |\n|" + "---|" * len(refs_md.SRC_COLS) + "\n")  # 台帳の行を消したあとに回し直す
         out = move_index(ws)
-        assert len(out) == 1 and out[0].startswith("要判断: references_index.md を分けていない") and not refs.generated(ws / refs.INDEX), out  # 印のある塊に足せないので、消さない
+        assert len(out) == 1 and out[0].startswith("要判断: references_index.md を分けていない") and not refs_md.generated(ws / refs_md.INDEX), out  # 印のある塊に足せないので、消さない
     with tempfile.TemporaryDirectory() as tmp:  # 台帳の文にあるだけの URL は索引に出ないので消さない。壊れたバイトの台帳でも止まらず、回し直しても重ねない
         ws = Path(tmp)
         put = lambda rel, text: ((ws / rel).parent.mkdir(parents=True, exist_ok=True), (ws / rel).write_text(text))
@@ -1817,9 +2211,9 @@ def selftest_index():
             "| ID | 言うこと | 種類 | 出典 | 確認 |\n|---|---|---|---|---|\n| F1 | https://z.example.com の 3 件 | 数字 | S1 | 済 |\n\n"
             f"- [L](https://l.example.com) — {'あ' * 300} https://tail.example.com\n\n| 資料 | 場所 |\n|---|---|\n| 定例の要点 {'い' * 210} | Dahlia: mtg_01late |\n")
         (ws / "Customers/B/x").mkdir(parents=True)
-        bad = (refs.HEAD + "| " + " | ".join(refs.SRC_COLS) + " |\n|" + "---|" * len(refs.SRC_COLS) + "\n| S1 | Q | https://q.example.com | 記事 | 不明 | 2026-10-20 | 可 |  |\n").encode() + b"\xff\n"
+        bad = (refs_md.HEAD + "| " + " | ".join(refs_md.SRC_COLS) + " |\n|" + "---|" * len(refs_md.SRC_COLS) + "\n| S1 | Q | https://q.example.com | 記事 | 不明 | 2026-10-20 | 可 |  |\n").encode() + b"\xff\n"
         (ws / "Customers/B/x/references.md").write_bytes(bad)
-        put(refs.INDEX, "# 参考資料の索引\n\n## 製品\n\n" + "".join(f"- [{c}](https://{c}.example.com) — 観点 {c}\n" for c in "pnzq") + "- [T](https://tail.example.com) — 切った行の後ろ\n"
+        put(refs_md.INDEX, "# 参考資料の索引\n\n## 製品\n\n" + "".join(f"- [{c}](https://{c}.example.com) — 観点 {c}\n" for c in "pnzq") + "- [T](https://tail.example.com) — 切った行の後ろ\n"
             "- [A: 定例](Dahlia: mtg_01late) — 長い行の後ろの会議の ID\n1. [X](https://numbered.example.com) — 番号の箇条書き\n参考: https://para.example.com の記事\n+ [P](https://plus.example.com)\n\n"
             "## Google Drive の置き場所（顧客のフォルダと、上げた資料）\n\n- B 社: [B](https://drive.google.com/drive/folders/CCCCCCCCCCCCCCCCCCCCCCCC)\n")
         drive, moved, dropped, skipped = index_plan(ws)
@@ -1827,15 +2221,15 @@ def selftest_index():
         assert [x for _, x in dropped] == ["- [q](https://q.example.com) — 観点 q", "- [T](https://tail.example.com) — 切った行の後ろ", "- [A: 定例](Dahlia: mtg_01late) — 長い行の後ろの会議の ID"], dropped  # 長い行の後ろの URL と会議の ID も、索引に自分の行があるので見える
         assert [x[:5] for x in moved["製品"]] == ["- [p]", "- [n]", "- [z]", "1. [X", "参考: h", "+ [P]"], moved  # 地の文・番号の箇条書き・事実の表の URL は索引に出ない
         out = move_index(ws)
-        assert "使い道が空だった 0 行" in out[3] and (ws / "Customers/B/x/references.md").read_bytes() == bad and refs.generated(ws / refs.INDEX), out  # 壊れたバイトの台帳には写さず、止まらない
-        assert all(k in (ws / refs.INDEX).read_text() for k in ("mtg_01late", "q.example.com", "p.example.com", "tail.example.com", "numbered.example.com", "para.example.com", "plus.example.com"))  # 箇条書きでない行も、箇条書きにして移す
+        assert "使い道が空だった 0 行" in out[3] and (ws / "Customers/B/x/references.md").read_bytes() == bad and refs_md.generated(ws / refs_md.INDEX), out  # 壊れたバイトの台帳には写さず、止まらない
+        assert all(k in (ws / refs_md.INDEX).read_text() for k in ("mtg_01late", "q.example.com", "p.example.com", "tail.example.com", "numbered.example.com", "para.example.com", "plus.example.com"))  # 箇条書きでない行も、箇条書きにして移す
         assert "- 参考: https://para.example.com の記事" in (ws / "Research" / "references.md").read_text() and not any(x.startswith("要判断") for x in out)
-        shutil.copy2(next((ws / ".desk" / "migrate").glob("references_index_*[0-9].md")), ws / refs.INDEX)  # 消す前に止まった apply か、控えを戻したあと
+        shutil.copy2(next((ws / ".desk" / "migrate").glob("references_index_*[0-9].md")), ws / refs_md.INDEX)  # 消す前に止まった apply か、控えを戻したあと
         again = move_index(ws)
-        assert not any(x.startswith("移した:") for x in again) and refs.generated(ws / refs.INDEX), again  # 移した行はもう索引に出るので消すほうに入り、Drive は印で足さない
+        assert not any(x.startswith("移した:") for x in again) and refs_md.generated(ws / refs_md.INDEX), again  # 移した行はもう索引に出るので消すほうに入り、Drive は印で足さない
         assert (ws / DRIVE).read_text().count("- B 社:") == 1 and (ws / "Research" / "references.md").read_text().count("観点 p") == 1  # 同じ行を二度足さない
         old = next(p for p in (ws / ".desk" / "migrate").glob("references_index_*[0-9].md")).read_text()  # 塊を残したまま前の索引を戻し、行を足して回し直す
-        put(refs.INDEX, old.replace("## 製品\n\n", "# 古い見出し\n\n## 製品\n\n- 使わなかったもの: 新しい行\n") + "- C 社: 場所はあとで\n")
+        put(refs_md.INDEX, old.replace("## 製品\n\n", "# 古い見出し\n\n## 製品\n\n- 使わなかったもの: 新しい行\n") + "- C 社: 場所はあとで\n")
         out = move_index(ws)
         lost = (ws / ".desk" / "migrate").glob("*_dropped.md")
         assert any(x.startswith("要判断: 前に移した塊") and "2 行" in x for x in out) and any("新しい行" in p.read_text() and "C 社" in p.read_text() and "# 古い見出し" in p.read_text() for p in lost), out  # どこにも残らずに消える行を作らない
@@ -1843,12 +2237,12 @@ def selftest_index():
         ws = Path(tmp)
         put = lambda rel, text: ((ws / rel).parent.mkdir(parents=True, exist_ok=True), (ws / rel).write_text(text))
         put("desk.toml", "")
-        put("Customers/A/x/references.md", refs.HEAD + "| " + " | ".join(refs.SRC_COLS) + " |\n|" + "---|" * len(refs.SRC_COLS) + "\n"
+        put("Customers/A/x/references.md", refs_md.HEAD + "| " + " | ".join(refs_md.SRC_COLS) + " |\n|" + "---|" * len(refs_md.SRC_COLS) + "\n"
             "| S1 | A docs | https://a.example.com | 公式 | 不明 | 2026-10-01 | 可 | 図は https://c.example.com の p.2 |\n")
-        put(refs.INDEX, "# 参考資料の索引\n\n## 製品\n\n- [C](https://c.example.com) — 観点 C\n- [A](https://a.example.com) — 【公開】・2026-10-20。https://d.example.com も\n")
+        put(refs_md.INDEX, "# 参考資料の索引\n\n## 製品\n\n- [C](https://c.example.com) — 観点 C\n- [A](https://a.example.com) — 【公開】・2026-10-20。https://d.example.com も\n")
         moved, dropped, stuck = settle(ws, *index_plan(ws)[1:3], "2026-10-29")
         assert [x for _, x in dropped] == ["- [C](https://c.example.com) — 観点 C"] and [x[:5] for x in moved["製品"]] == ["- [A]"]  # 使い道の中の c にも索引の行がある。d は台帳にないので移す
-        assert move_index(ws) and "https://c.example.com" in (ws / refs.INDEX).read_text()  # A の行を移して a の行の本文が替わっても、c は見えたまま
+        assert move_index(ws) and "https://c.example.com" in (ws / refs_md.INDEX).read_text()  # A の行を移して a の行の本文が替わっても、c は見えたまま
 
 
 def selftest_recipes():
@@ -1972,9 +2366,11 @@ if __name__ == "__main__":
         data += [f"移す: {s.relative_to(ws)}/ → {d.relative_to(ws)}/（状態・種類・mode を desk-crawl の形に）" for s, d in scout_moves(ws)]
         if ip := index_plan(ws):
             moved, dropped, stuck = settle(ws, ip[1], ip[2], time.strftime("%Y-%m-%d"))
-            data.append(f"分ける: {refs.INDEX}（手で書いた前の形）。Drive の節 {sum(bool(x.strip()) for x in ip[0])} 行は {DRIVE} に、作り直した索引に出ない {sum(map(len, moved.values()))} 行は "
+            data.append(f"分ける: {refs_md.INDEX}（手で書いた前の形）。Drive の節 {sum(bool(x.strip()) for x in ip[0])} 行は {DRIVE} に、作り直した索引に出ない {sum(map(len, moved.values()))} 行は "
                         f"Research/references.md に移し、同じ出典が出る {len(dropped)} 行と、頭の説明・書き方の例 {len(ip[3])} 行は消して（一覧に残す）、refs.py index で作り直す"
                         + (f"。要判断: 消すと見えなくなるのに移せない行が {len(stuck)} 行" if stuck else ""))
+        data += ledger_plan(ws)
+        data += [f"消す: {refs_md.INDEX}（作った索引。もう使わない。.desk/migrate/ に控える）"] * bool(ip or (ws / refs_md.INDEX).is_file() and refs_md.generated(ws / refs_md.INDEX))
         print("\n".join(data + [f"移す: {s.relative_to(ws)} → {d.relative_to(ws)}" for s, d in moves] + [f"書き換える: {p.relative_to(ws)}{changed(p, ws_map)}" for p in edit]
                         + [f"frontmatter を足す: {p.relative_to(ws)}" for p, h in heads if h] + by_hand(ws, heads)
                         + [f"要判断（apply のあと）: rules/{k} は {v} に分けた" for k, v in split if (moves or edit) and not RECIPES]
@@ -1982,6 +2378,8 @@ if __name__ == "__main__":
                         + [f"決まりの ID を外す: {p.relative_to(ws)}（{len(WS_ID.findall(t)) - len(WS_ID.findall(n))} 個）" for p, t, n in strip_plan(ws, ids)]
                         + [f"台帳をつなぐ: {x} → {f}" for x, f in sorted(new.items())] + id_asks(ws, ids, open_)
                         + [f"移す（recipes/ へ）: {s.relative_to(ws)} → {d.relative_to(ws)}" for s, d in recipe_moves(ws)] + stale_asks(ws) + ledger_asks(ws)) or "移すものはない（今の版）")  # 書き換えずに残る前の参照も、決めるまで出し続ける（desk-init の doctor.py が check で見る）
+    elif a in (["kumu"], ["kumu", "--apply"]):
+        print("\n".join(kumu_migrate(ws, apply="--apply" in a)))
     elif a == ["apply"]:
         print("\n".join(apply(ws)))
     elif len(a) == 3 and a[0] == "relink":

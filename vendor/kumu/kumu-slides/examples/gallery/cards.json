@@ -1,0 +1,16 @@
+{"apiVersion": "slides/v1", "kind": "page",
+ "title": "印のあるカードを並べる", "lead": "アイコン・番号・ロゴを左か上に置き、row の矢印でつなぐ", "kicker": "card",
+ "body": [
+  {"type": "row", "arrows": true, "items": [
+    {"type": "card", "icon": "tabler:database", "title": "取り込む", "text": "届いたままの形で残す"},
+    {"type": "card", "num": 2, "title": "整える", "text": "- 型をそろえる\n- 重複を外す"},
+    {"type": "card", "image": "assets/logo.png", "title": "ロゴ", "text": "image に画像を置く", "align": "center"}]},
+  {"type": "row", "items": [
+    {"type": "card", "title": "今", "items": [{"title": "取り込み", "text": "手で回す"}, {"title": "確かめ", "text": "目で見る"}], "itemPitch": 0.5, "borderColor": "RULE"},
+    {"type": "card", "title": "これから", "items": [{"title": "取り込み", "text": "毎日の定時に回す"}, {"title": "確かめ", "text": "lint と画像で見る"}], "itemPitch": 0.5},
+    {"type": "stack", "items": [
+      {"type": "card", "icon": "tabler:server", "title": "業務のデータベース", "valign": "middle", "backgroundColor": "PANEL"},
+      {"type": "card", "icon": "tabler:cloud", "title": "データレイク", "valign": "middle", "backgroundColor": "INVERSE"}]},
+    {"type": "card", "title": "地の色を替えたカード", "text": "PANEL の地には枠線が付かない", "backgroundColor": "PANEL"}]}],
+ "takeaway": {"text": "印のあるカードは、見出しと本文を印の横にそろえる", "subtitle": "番号の円は地によらず赤"},
+ "authorNotes": ["上の列は矢印でつないだ流れ。下の列は step で項目の上端をそろえたカードと、上下の中央にそろえた小さなカード。"]}

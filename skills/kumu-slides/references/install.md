@@ -1,0 +1,110 @@
+## Bundled CLI version
+
+This skill is bundled from kumu v0.7.0. Before following any commands, check `kumu --version`. Use it only if it reports exactly 0.7.0. If it is missing or differs, preserve it and use the native binary from the pinned GitHub Release. Package registries can lag behind releases, so use this installer before the upstream package-manager examples. First check `~/.kumu/versions/0.7.0/kumu --version`; reuse it if it reports exactly 0.7.0. Otherwise install into that version-specific folder:
+
+```sh
+(
+  kumu_installer=$(mktemp) || exit
+  trap 'rm -f "$kumu_installer"' EXIT
+  curl -fsSL -o "$kumu_installer" https://github.com/mats16/kumu/releases/download/v0.7.0/install.sh &&
+    KUMU_DOWNLOAD_URL= KUMU_VERSION=0.7.0 KUMU_INSTALL_DIR="$HOME/.kumu/versions/0.7.0" sh "$kumu_installer"
+)
+```
+
+The installer selects the host's native binary and checks SHA256SUMS. Check `~/.kumu/versions/0.7.0/kumu --version` after installation, then use that absolute executable path instead of `kumu` for every command. No Node, Bun or Python package install is needed. If the host is unsupported or the download fails, report the error instead of silently switching versions or package registries. See references/install.md for platform support and settings. Do not install extra skill copies with `kumu skills`; these skills are already bundled.
+
+# Installing kumu
+
+Read this when kumu is missing or differs from the bundled CLI version. Use the pinned commands above before the general installation examples below.
+
+Install it once with whichever tool the environment has. Each one puts the same `kumu` command on PATH. The skill writes every command as `kumu`.
+
+| Tool | Install | Notes |
+|---|---|---|
+| uv | `uv tool install kumu` | The PyPI wheel holds the standalone binary, so it needs neither Node nor Bun. macOS arm64 and Linux x64/arm64 (glibc) |
+| pip | `pipx install kumu`, or `pip install kumu` inside a venv | The same wheel as uv |
+| npm | `npm install -g @mats16/kumu` | Node 24 or later. The npm package is `@mats16/kumu`; the command is `kumu` |
+| Bun | `bun add -g @mats16/kumu` | Works with Bun alone |
+| None of these | [Standalone installer](#standalone-installer) | The standalone binary from GitHub Releases, checked against `SHA256SUMS`, in `~/.local/bin/kumu` (`KUMU_INSTALL_DIR` changes the folder). No runtime needed. macOS arm64 and Linux x64/arm64 (glibc); other hosts stop with a message |
+
+- If `kumu` is still not found, the tool's bin folder is not on PATH: run `uv tool update-shell`, or add `~/.local/bin` (pipx, the installer), `$(npm prefix -g)/bin` (npm) or `~/.bun/bin` (Bun) to PATH, then check `kumu --version` again.
+- Pick the asset for the host. If no wheel or binary supports it, say so rather than using another platform's file.
+- To keep a deck looking the same when it is rendered again later, pin the version (`uv tool install kumu==<version>`, `pipx install kumu==<version>`, `npm install -g @mats16/kumu@<version>`, `bun add -g @mats16/kumu@<version>`, `KUMU_VERSION=<version>` before `sh` for the installer) and record `kumu --version` with the deck. `kumu update` upgrades to the latest stable version the same way kumu was installed: it replaces the standalone binary after checking `SHA256SUMS`, or runs `uv tool upgrade kumu`, `pipx upgrade kumu`, the venv's `pip install --upgrade kumu`, `npm install -g @mats16/kumu@latest` or `bun add -g @mats16/kumu@latest`, and prints `{via, …}` as JSON. For uv and pipx it checks that the currently configured tool home owns the running executable; a different or unreadable home stops with the setting to restore. Under `npx`, `bunx`, `uvx` or a project's `node_modules` it changes nothing and exits 2 with the command to run instead.
+- Only when nothing may be installed (a locked-down sandbox), run it without installing (`uvx kumu`, `npx -y -p @mats16/kumu kumu`, `bunx --bun -p @mats16/kumu kumu`) and read `kumu` in this skill as that command.
+
+## Standalone installer
+
+The command downloads to a private temporary file, runs it only after curl succeeds, and removes it when finished.
+
+```sh
+(
+  kumu_installer=$(mktemp) || exit
+  trap 'rm -f "$kumu_installer"' EXIT
+  curl -fsSL -o "$kumu_installer" https://github.com/mats16/kumu/releases/latest/download/install.sh &&
+    sh "$kumu_installer"
+)
+```
+
+## Installing skills into coding agents
+
+`kumu skills` copies the bundled `kumu-slides`, `kumu-slides-composers`, and `kumu-docs` skills matching the installed CLI version into agent skill folders, with a `.kumu-skill.json` version stamp so later runs and `kumu doctor` can detect drift.
+
+- `kumu skills`: auto-detects installed agents in the user scope (`claude`, `codex`, `cursor`, `copilot`, `gemini`, `agents`) and installs or updates the skills there. Deduplicates symlinked directories, updates only stamped copies whose contents still match their recorded install hash. Unmanaged folders, local edits, added files and symlinked skill folders are preserved: move them aside first or use a different `--out`. Codex user skills go to `~/.agents/skills`, shared with `agents`.
+- `kumu skills --agent claude,codex`: targets specific agents (or `all`).
+- `kumu skills --scope project`: installs into the current project (`.claude/skills`, `.agents/skills`, `.cursor/skills`, `.github/skills`, `.gemini/skills`).
+- `kumu skills --out <folder>`: writes the skills directly under `<folder>` (cannot be combined with `--agent` or `--scope`).
+- `kumu skills --dry-run`: prints the planned target directories and statuses (`installed` / `updated` / `unchanged`) as JSON without writing files.
+
+## Installing skills as a plugin
+
+The same skills install as a plugin, without `kumu skills`. A plugin carries the skills only, not the CLI: install the CLI as above.
+
+| Agent | Install | Skills follow |
+|---|---|---|
+| Claude Code | `claude plugin marketplace add mats16/kumu && claude plugin install kumu@kumu` | the default branch of the repository |
+| Codex | `codex plugin marketplace add mats16/kumu && codex plugin add kumu@kumu` | the default branch of the repository |
+| pi | `pi install npm:@mats16/kumu` | the npm version. Its `kumu` command stays inside pi's package folder and is not on PATH |
+
+The pi skills require the next npm release after 0.5.1; 0.5.1 does not include them. If you already installed that package in pi, run `pi update npm:@mats16/kumu` after the release.
+
+- Plugin skills carry no `.kumu-skill.json` stamp, and `kumu doctor` checks only skill folders, so it may report the skills as missing for an agent that has the plugin. Running `kumu skills` for that agent then loads each skill twice.
+- The plugin's skills and the installed CLI can be different versions. `kumu schema --brief` prints the keys of the installed CLI.
+
+## User settings
+
+The CLI reads `$KUMU_HOME/config.json` (default `~/.kumu/config.json`). A missing file has no effect. Flags override nonempty environment variables, which override this file, which overrides defaults. `docs.theme_file` is replaced as a whole. Resource search directories follow the additive order below. Files persist across shells; environment variables affect their process and child processes; flags affect one invocation. The library does not read this file. No project configuration is searched.
+
+```json
+{
+  "copyright": "© 2026 Example, Inc. All rights reserved.",
+  "company": "Example, Inc.",
+  "composer": "sharp",
+  "docs": {
+    "theme_file": ["./themes/document.json"],
+    "default_theme": "example",
+    "logo": "https://example.com/logo.png",
+    "lang": "ja"
+  }
+}
+```
+
+All keys are optional. `docs.theme_file` is a nonempty array of nonempty strings; other values are nonempty strings. `null`, empty strings and empty arrays are errors: remove unused keys. Relative file paths resolve from the directory containing config.json; absolute paths, built-in composer names and HTTP(S) logo URLs are preserved. Flag and environment paths keep their existing rules (`--assets` for slides resolves from deck.json, `--theme-dir` from cwd).
+
+`copyright` is shared; `company` and `composer` apply to slides; `docs.*` applies to documents. A slide theme's `copyright` and `company` override all CLI settings. `kumu lint --external` checks all pages, including nested decks, as external-facing; omitting the flag uses internal-facing checks. This is a per-invocation lint option, not a saved build default: config.json and deck.json do not accept `external`, and there is no environment setting; per-source `references.<id>.public` records whether a source is public (a different word, so the two are not confused).
+
+Unknown keys and malformed JSON stop commands that read settings. Each command validates the values it accepts, including values overridden by flags or environment variables. Unused values do not stop a command; `pages`, `thumbnails`, `inspect`, `skills`, `update`, help and version do not read the file. `doctor` validates every recognized config value, diagnoses errors and continues its independent checks, exiting 1 on errors; other commands exit 2 on configuration errors. Syntax errors show line and column; invalid values show the file and JSON Pointer.
+
+## Diagnosing the environment
+
+`kumu doctor` checks the local setup offline and prints JSON (`--brief` prints one aligned line per check). Exit code is `0` when there are no errors (`warn` alone still exits `0`), `1` when any check reports `error`, and `2` on invalid arguments.
+
+- Checks: `config` (file errors and the `flag` / `env` / `config` / `default` source of all build settings; JSON includes values and sources; resource sources are arrays aligned with their path values, and `--brief` joins them with `+`), `runtime` (version, install path, Node >= 24 when on Node), `skills` (installed skills and version match across detected user/project agents), `fonts` (font cache and corrupt TTF check), `google` (token env or ADC JSON structure and quota project; never prints secrets), `composer` (`--composer` / `KUMU_COMPOSER` file existence and `@mats16/kumu` version alignment; custom modules are not evaluated by default), `themes` (`--theme-dir` / `KUMU_THEME_DIR` / `KUMU_DOCS_THEME_FILE`), `mermaid` (`npx`), `poppler` (`pdftoppm` / `pdffonts`), and `browser` (auto-detected Chrome/Chromium availability for the optional `compare --browser` diagnostic).
+- Pass `--online` to also check the latest GitHub Release and verify Google ADC token refresh.
+
+- `--execute-composer` opts into loading the configured custom composer and validating its exports. This executes module code, including top-level side effects. `--online` alone does not enable composer execution.
+
+- The `skills` diagnostic reports protected skill names in each target. Its remedy lists the affected absolute paths to move aside and preserve (move a symlink itself, not its target) before running the scope-specific install command. Unmodified managed copies only need the install command.
+
+The default slide theme search directory is `$KUMU_HOME/theme`, and the default shared asset search directory for Slides and Docs is `$KUMU_HOME/assets` (default root `~/.kumu`). They may be absent until you add files. Search order is all flag directories in supplied order, all environment directories in supplied order, then the fixed directory. The first matching file wins; flags add directories without hiding environment or fixed directories. `--theme-dir` / `KUMU_THEME_DIR` add theme directories; `--assets` / `KUMU_ASSETS` add asset directories. Separate environment directories with `:` on macOS/Linux or `;` on Windows. `theme_dir` and `assets` are not accepted in config.json. Theme files are `<name>.json`; the built-in themes remain available. Assets are reusable input files such as logos and diagrams. Slides resolve `asset:logo.png` from the asset search list; Docs first try the path beside the Markdown or manifest, then the asset search list. Local input folders in examples are named `assets`; rendered gallery pictures are `previews`, while downloaded Google page images remain output images. These user files live outside `cache/` and are not removed when clearing caches. Library callers pass explicit search directories and do not read these CLI defaults.
+
+`browser` is not accepted in config.json and has no environment setting. `compare --browser <Chrome executable>` adds Chrome-versus-resvg pixel differences (`pixels.browser`) and Chrome-versus-engine text-width drift (`drift`, pt); the main Google-versus-resvg metric (`pixels.gslides`) still runs. Pixel disagreement alone does not identify which renderer needs correction. Omitting the flag skips those browser diagnostics. `doctor` only auto-detects Chrome/Chromium availability and does not accept this option.

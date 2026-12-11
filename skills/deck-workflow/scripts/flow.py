@@ -3,7 +3,7 @@
        flow.py record <資料のフォルダ> <手順の番号> <始めた|済んだ|飛ばした|止まった> [--files <ファイル> ...] [--out <名前>=<値> ...] [--note <ひとこと>]
                                     自分の範囲の記録を資料のフォルダの progress.jsonl に 1 行足す（使うか、いつ使うかはエージェントが決める）
        （--selftest で自己確認）
-記録は資料を作るワークフロー（deck-workflow）のもので、道具（build_slides.py・docs.py など）は書かない。項目と値は deck-workflow の progress.md。
+記録は資料を作るワークフロー（deck-workflow）のもので、道具（kumu・docs.py など）は書かない。項目と値は deck-workflow の progress.md。
 記録を書く側（親・サブエージェント・各手順）は自分の範囲（--files。なければ資料全体）のことだけを書き、次の手順は書かない。
 まとめるのはこのスクリプト: 手順ごと・範囲ごとに最後の記録を今の状態にし、範囲の状態から手順の状態を、手順の並びから次を決め、
 記録したときのファイルの sha256 と今の中身を比べる（時刻では比べない）。手順が済んだかは記録だけが言い、ファイルの形からは決めない
@@ -14,14 +14,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import desk, ledger, refs  # noqa: E402  ワークスペースの探し方・決まりの台帳・出典の台帳
+import desk, ledger  # noqa: E402  ワークスペースの探し方・決まりの台帳
 
 try:
     import fcntl
 except ImportError:  # shortcut: Windows では鍵をかけない（ledger.py と同じ）。子が同時に書いて行が壊れたら msvcrt で鍵をかける
     fcntl = None
 
-WORDING = "wording.json"  # 日本語の点検の記録（build-slides・build-docs の wording.py が書く。ここは読むだけ）
+WORDING = "wording.json"  # 日本語の点検の記録（build-docs の wording.py が書く。ここは読むだけ）
 PROGRESS = "progress.jsonl"  # 資料のフォルダに置く手順の記録。足すだけで書き換えない。build/ を消しても残る
 STEPS = ("1–4 準備", "5 構成", "6 代表の 3 枚", "7 ページを書く", "8 全体を組む", "9 /deck-review", "10 渡す", "11 片付け")
 STATUSES = ("始めた", "済んだ", "飛ばした", "止まった")  # 止まったは、ユーザーの答えか別の作業を待つもの
@@ -50,7 +50,7 @@ def read_json(p, build):
 
 def listed(build, name="deck.json", seen=frozenset()):
     """deck.json の pages が指すページのファイル（build/ からのパス。pages_<担当>.json は中を開く）。
-    pages の中のパスは、それを書いたデッキのファイルのあるフォルダから読む（build_slides.py の spec_files と同じ）。
+    pages の中のパスは、それを書いたデッキのファイルのあるフォルダから読む（kumu の spec_files と同じ）。
     (ファイルの並び〔同じファイルが 2 度出てよい〕, JSON の中に直に書いたページの数, 読めないものの文の並び)。"""
     o, err = read_json(build / name, build)
     pages = o.get("pages") if isinstance(o, dict) else None
@@ -260,6 +260,29 @@ def google_urls(folder, o, text):
     return where
 
 
+LEDGER = "references.json"  # 出典と事実の台帳（kumu の references/v1。形と点検は kumu lint）
+
+
+def outline_of(folder):
+    """資料のフォルダのいちばん新しい構成案（構成案_v3.md > 構成案_v2.md > 構成案.md。同じバージョンなら更新の新しいほう）。この形のものがなければ、ほかの
+    構成案*.md（構成案_GoogleSlides.md など）から選ぶ（構成案_メモ.md のようなファイルに、正の構成案が負けない）。なければ None。"""
+    all_ = list(Path(folder).glob("構成案*.md"))
+    cands = [p for p in all_ if re.fullmatch(r"構成案(_v\d+)?\.md", p.name)] or all_
+    ver = lambda p: (int(m.group(1)) if (m := re.search(r"_v(\d+)", p.stem)) else 1, p.stat().st_mtime)
+    return max(cands, key=ver) if cands else None
+
+
+def load_ledger(folder):
+    """台帳の dict。ないか空なら None。読めない・references/v1 でないなら止める（facts がその手順だけ「調べられない」にする）。"""
+    p = Path(folder) / LEDGER
+    if not p.is_file() or not p.stat().st_size:
+        return None
+    d = json.loads(p.read_text(encoding="utf-8"))
+    if not isinstance(d, dict) or d.get("apiVersion") != "references/v1":
+        raise ValueError(f"{LEDGER} の apiVersion が references/v1 でない")
+    return d
+
+
 def facts(folder, ws):
     """([(手順, [事実の文])], 構成案と社内メモの Google の ID の集合か None)。手順ごとに調べ、崩れたら（読めないファイル・思わない形の値）、その手順に「調べられない」と出して次へ進む。
     壊れ方を 1 つずつ数え上げず、どの壊れ方でも 1 つの手順だけで止まるようにする。手順が済んだかは決めない。"""
@@ -267,15 +290,13 @@ def facts(folder, ws):
 
     @functools.cache
     def outline():
-        o = refs.outline(folder)
+        o = outline_of(folder)
         return o, ((read(o) or "") if o else "")
 
     @functools.cache
     def table():
-        """(出典の表の行, refs.py check の形の誤りの数)。UTF-8 でない構成案・references.md は、ここで崩れる（refs は字を置き換えずに読む）。"""
-        with contextlib.redirect_stdout(io.StringIO()):
-            errs = refs.check(folder)
-        return refs.facts(folder), errs
+        """台帳（references.json）。ないなら None。JSON として読めないなら、ここで止まる（その手順だけ「調べられない」）。"""
+        return load_ledger(folder)
 
     @functools.cache
     def ledger_facts():
@@ -289,8 +310,8 @@ def facts(folder, ws):
     no_ledger = "ワークスペースが見つからない（台帳を読めない）" if not ws else "資料のフォルダがワークスペースの外（台帳を引けない）"
 
     def prep():
-        src = read(folder / "references.md")
-        return ["references.md がない" if src is None else f"references.md の出典 {len(refs.sources(src)[1])} 件"]
+        d = table()
+        return [f"{LEDGER} がない" if d is None else f"{LEDGER} の出典 {len(d.get('references') or {})} 件"]
 
     def sources_file(n, text):  # 子の結果は <資料>/agents/ に置く（deck-agents-014）。2026-12-01 より前の資料は、/tmp のパスを構成案に書いていた
         return "結果がある" if (folder / "agents" / f"sources_{n}.md").exists() else "構成案に前の置き場所がある" if f"sources_{name}_{n}" in text else "結果がない"
@@ -302,8 +323,8 @@ def facts(folder, ws):
             found = (("使う決まり", r"使う決まり"), ("テーマ:", r"テーマ\s*[:：]"), ("言語:", r"言語\s*[:：]"))
             items.append("・".join(f"「{k}」{'あり' if re.search(p, text) else 'なし'}" for k, p in found))
             items.append(f"出典の照合の 1 回目（agents/sources_1.md）: {sources_file(1, text)}")
-        rows, errs = table()
-        return items + [f"出典の表 {len(rows)} 行・refs.py check の形の誤り {errs} 件"]
+        d = table()
+        return items + [f"{LEDGER} がない" if d is None else f"台帳の事実 {len(d.get('facts') or {})} 件（形の誤りは kumu lint {LEDGER}）"]
 
     def rules():
         secs = sections(outline()[1], r"書き方の(取り)?決め")  # 2026-11-01 より前の構成案は「書き方の決め」
@@ -342,27 +363,31 @@ def facts(folder, ws):
 
     def deliver():
         kinds = {}
-        for r in table()[0]:
-            k = {"-": "空か -", "?": "読めない値"}.get(s := refs.state(r["確認"]), s)
+        for r in ((table() or {}).get("facts") or {}).values():
+            k = "hypothesis" if isinstance(r, dict) and r.get("category") == "hypothesis" else r.get("status", "unverified") if isinstance(r, dict) else "読めない値"
             kinds[k] = kinds.get(k, 0) + 1
-        return (["出典の表の確認: " + "・".join(f"{k} {n}" for k, n in kinds.items())] if kinds else ["出典の表がない"]) + guarded(wording)
+        return (["台帳の事実の status: " + "・".join(f"{k} {n}" for k, n in kinds.items())] if kinds else ["台帳に事実がない"]) + guarded(wording)
 
     def wording():
-        """deck-flow-023 の日本語の点検（wording.json。スライドは build_slides.py wording、ドキュメントは docs.py wording が書く）と、保存した資料との照合
-        （check_slides.py wording・docs.py wording）。2 つは別の事実で、どちらも済みでなければ渡さない。回していなければ 未実施。点検のあとに原稿のファイル
+        deck, error = read_json(build / "deck.json", build)
+        if isinstance(deck, dict) and deck.get("apiVersion") == "slides/v1":
+            return ["スライドの確認（ここでは実行しない。build/ で同梱スキルの kumu を使う）: kumu lint deck.json",
+                    "保存した資料との照合: kumu plan <URL> deck.json（rebuild・frozen・theme・notes・screen が空、remove・moves が 0、composer の変更なし。結果を返事に書く）"]
+        """deck-flow-023 の日本語の点検（wording.json。ドキュメントは docs.py wording が書く）と、保存した資料との照合
+        （docs.py wording）。2 つは別の事実で、どちらも済みでなければ渡さない。回していなければ 未実施。点検のあとに原稿のファイル
         （点検したときに組む入力だったもの）が変わったか消えたら、点検も照合も 古い。照合のあとに点検し直したら、照合は 古い。"""
         p = folder / WORDING
         st = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
         s, last, sv = st.get("summary") or {}, st.get("last") or {}, st.get("saved") or {}
         moved = sorted(k for k, v in (last.get("files") or {}).items() if ((folder / k).is_file() and sha(folder / k) or None) != v)  # wording.py の stale と同じ（ないファイルは None）
-        items = ["日本語の点検: 未実施（スライドは build/ で build_slides.py wording、ドキュメントは docs.py wording <URL>）"] if not last else [f"日本語の点検: {'古い' if moved else s.get('状態', '?')}（文 {s.get('文', '?')}・指摘 {s.get('指摘', '?')}・未判断 {s.get('未判断', '?')}・残す {s.get('残す', '?')}"
+        items = ["日本語の点検: 未実施（docs.py wording <URL>）"] if not last else [f"日本語の点検: {'古い' if moved else s.get('状態', '?')}（文 {s.get('文', '?')}・指摘 {s.get('指摘', '?')}・未判断 {s.get('未判断', '?')}・残す {s.get('残す', '?')}"
                  f"・聞く {s.get('聞く', '?')}・意味の変わる恐れの未確認 {s.get('未確認', '?')}・書き直し {s.get('書き直し', '?')} / {s.get('上限', '?')} 回）。{s.get('source')}・{s.get('ts')}"]
         if moved:
             items.append(f"日本語の点検のあとに変わったファイル: {short(moved)}（点検し直す）")
         items += [f"日本語の点検の通らない理由: {x}" for x in s.get("通らない理由", [])[:3]]
         saved = ("未実施" if not sv else "古い" if moved or sv.get("checked") != last.get("digest") or sv.get("files") != last.get("files") else "通らない" if sv.get("problems")
                  else "済み" if s.get("状態") == "済み" else "古い")  # wording.py の saved_state と同じ
-        items.append(f"保存した資料との照合: {saved}" + (f"（{sv.get('url')} リビジョン {sv.get('revision')}・{sv.get('ts')}）" if sv else "（組んで check で画像を見たあとに check_slides.py wording <URL> か docs.py wording <URL>）"))
+        items.append(f"保存した資料との照合: {saved}" + (f"（{sv.get('url')} リビジョン {sv.get('revision')}・{sv.get('ts')}）" if sv else "（組んで check で画像を見たあとに docs.py wording <URL>）"))
         items += [f"照合の通らない理由: {x}" for x in sv.get("problems", [])[:3]] if saved == "通らない" else []
         return items
 
@@ -373,7 +398,7 @@ def facts(folder, ws):
     def guarded(fn):
         try:
             return fn()
-        except (Exception, SystemExit) as e:  # noqa: BLE001  どの壊れ方でも（refs・ledger の sys.exit も）、その手順だけを「調べられない」にして先へ進む
+        except (Exception, SystemExit) as e:  # noqa: BLE001  どの壊れ方でも（ledger の sys.exit も）、その手順だけを「調べられない」にして先へ進む
             return [f"調べられない（{type(e).__name__}: {e}）"]
 
     for step, fn in zip(STEPS, (prep, plan, rules, pages, urls, review, deliver, clean)):
@@ -431,9 +456,9 @@ def report(folder):
             if moved[step]:
                 print(f"  - 済んだと記録したあとに中身が変わった（か、なくなった）: {short(moved[step])}")
         print(*(f"  - {x}" for x in items), sep="\n")
-    print("\nコマンドで確かめる（結果は会話の中にしかない）: build_slides.py lint・check_slides.py check <URL> --all（build-slides）か docs.py check <URL>（build-docs）の要修正、"
-          f"refs.py check {folder} --fetch（10 の前）。日本語は、点検（build_slides.py wording。ドキュメントは docs.py wording <URL>）が済んでから、組んで画像を見て、"
-          "10 の前に保存した資料との照合（check_slides.py wording <URL> か docs.py wording <URL>）")
+    print("\nコマンドで確かめる（結果は会話の中にしかない）: kumu lint deck.json・kumu render deck.json --out <資料のフォルダ>/build/render（kumu-slides。Google に組むのは 10 で 1 回）か docs.py check <URL>（build-docs）の要修正、"
+          f"kumu lint {folder}/{LEDGER}（10 の前。社外向けは --external）。日本語は、点検（スライドは kumu lint deck.json、ドキュメントは docs.py wording <URL>）が済んでから、組んで画像を見て、"
+          "10 の前に保存した資料との照合（スライドは kumu plan <URL> deck.json、ドキュメントは docs.py wording <URL>）")
     return rows
 
 
@@ -447,6 +472,16 @@ def _exits(fn):
 
 
 def selftest():
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        (folder / "build").mkdir()
+        (folder / "build/deck.json").write_text('{"apiVersion":"slides/v1","kind":"deck","pages":[]}')
+        (folder / WORDING).write_text('{"summary":{"状態":"通らない"}}')
+        rows = dict(facts(folder, None)[0])
+        delivery = "\n".join(rows["10 渡す"])
+        assert "kumu lint deck.json" in delivery and "kumu plan <URL> deck.json" in delivery
+        assert "日本語の点検: 未実施" not in delivery and "保存した資料との照合: 通らない" not in delivery
     import os, tempfile
     with tempfile.TemporaryDirectory() as d:
         ws = Path(d).resolve()
@@ -465,7 +500,7 @@ def selftest():
                 return o.getvalue()
 
             s = got()
-            assert "references.md がない" in s["1–4"] and "構成案*.md がない" in s["5"] and "build/ にページがない" in s["7"] and "出典の表がない" in s["10"]
+            assert "references.json がない" in s["1–4"] and "構成案*.md がない" in s["5"] and "build/ にページがない" in s["7"] and "台帳に事実がない" in s["10"]
             assert "記録なし" in page()
             # 記録: 足すだけで、手順ごと・範囲ごとに最後の 1 件が今の状態。次は手順の並びから決める
             r1 = record(f, 5, "済んだ", [("pages", "20")], "4 つの答えに合意")
@@ -488,8 +523,8 @@ def selftest():
                 pass
             p = page()
             assert "いま: 5 構成（済んだ）。次: 6 代表の 3 枚 を始める" in p and "記録: 済んだ" in p and "（資料全体） pages=20。4 つの答えに合意" in p
-            (f / "references.md").write_text("| " + " | ".join(refs.SRC_COLS) + " |\n|" + "---|" * len(refs.SRC_COLS) + "\n"
-                                             "| S1 | 製品の docs | https://example.com | 公式 | 2026-10-01 | 2026-11-01 | 可 | 価格 |\n")
+            save = lambda d: (f / LEDGER).write_text(json.dumps(d, ensure_ascii=False))
+            save({"apiVersion": "references/v1", "kind": "references", "references": {"S1": {"title": "製品の docs", "location": "https://example.com", "category": "official", "public": True, "checkedAt": "2026-11-01"}}})
             for i in range(1, 13):
                 (f / "build" / f"p{i:02d}.json").write_text("{}")
             (f / "build" / "p03_old.json").write_text("{}")  # 控えは数えない
@@ -500,16 +535,18 @@ def selftest():
             assert "pages にない p<番号>.json: p04.json" in s["7"] and "ないファイル: p99.json" in s["7"]
             (f / "構成案.md").write_text("- **使う決まり:** なし\n- テーマ: navy\n/tmp/sources_deck_202611_1.md\n#タグ\n\n## 3. 書き方の取り決め\n\n### デッキで共通\n\n- 見出しは 1 行\n\n"
                                        "````\n```\n# コードの中\n````\n\n作業中: https://docs.google.com/presentation/d/built_1/edit\n\n## 流用元\n\n- https://docs.google.com/presentation/d/reused_1/edit\n"
-                                       "- 同じ: https://docs.google.com/presentation/d/reused_1/edit\n\n"
-                                       "## 出典の表\n\n| ID | 言うこと | 種類 | 出典 | 確認 |\n|---|---|---|---|---|\n| F1 | 月 100 円 | 数字 | S1 の価格 | 未 |\n| F2 | 月 200 円 | 数字 | S1 の価格 |  |\n"
-                                       "| F3 | x | 数字 | S1 |  |\n")
+                                       "- 同じ: https://docs.google.com/presentation/d/reused_1/edit\n")
+            led = load_ledger(f)
+            led["facts"] = {"F1": {"claim": "月 100 円", "category": "number", "basis": {"refs": ["S1"]}}, "F2": {"claim": "月 200 円", "category": "number", "basis": {"refs": ["S1"]}, "status": "verified"},
+                            "F3": {"claim": "x", "category": "hypothesis"}}
+            save(led)
             (f / "社内メモ_deck.md").write_text("https://docs.google.com/document/d/memo_1/edit\nhttps://docs.google.com/presentation/d/reused_1/edit\n")
             s = got()
-            assert "「使う決まり」あり・「テーマ:」あり・「言語:」なし" in s["5"] and "1 回目（agents/sources_1.md）: 構成案に前の置き場所がある" in s["5"] and "出典の表 3 行" in s["5"]
+            assert "「使う決まり」あり・「テーマ:」あり・「言語:」なし" in s["5"] and "1 回目（agents/sources_1.md）: 構成案に前の置き場所がある" in s["5"] and "台帳の事実 3 件" in s["5"]
+            assert "台帳の事実の status: unverified 1・verified 1・hypothesis 1" in s["10"]
             assert "「3. 書き方の取り決め」の節: 空でない行 6" in s["6"]  # 番号の付いた見出しも、下の深さの節も、囲みの中の行も節の中（中身が決まりか下書きかは見ない）
             assert "スライド docs.google.com/presentation/d/built_1（構成案.md・デッキで共通）" in s["8"]  # #タグ と囲みの中の # は見出しでない
             assert "reused_1（構成案.md・流用元、社内メモ_deck.md）" in s["8"] and s["8"].count("reused_1") == 1  # 同じ URL は 1 つにまとめる
-            assert "未 1" in s["10"] and "空か - 2" in s["10"]
             assert "日本語の点検: 未実施" in s["10"] and "保存した資料との照合: 未実施" in s["10"]  # 回していない点検と照合を済みにしない
             files = {f"build/{x.relative_to(f / 'build').as_posix()}": sha(x) for x in (f / "build").rglob("*.json")}
             rec = {"summary": {"状態": "済み", "文": 3, "指摘": 1, "未判断": 0, "残す": 1, "聞く": 0, "未確認": 0, "書き直し": 0, "上限": 2, "source": "build/deck.json（手元の JSON）", "通らない理由": []},
@@ -537,7 +574,7 @@ def selftest():
             (f / WORDING).write_text(json.dumps({"saved": {"url": "u", "problems": ["日本語の点検を回していない"]}}))  # 点検の前に照合だけを回した
             assert "日本語の点検: 未実施" in got()["10"] and "保存した資料との照合: 通らない" in got()["10"]
             (f / WORDING).write_text("{壊れた")
-            assert "調べられない" in got()["10"] and "出典の表の確認" in got()["10"]  # 壊れた記録でも、ほかの事実は出す
+            assert "調べられない" in got()["10"] and "台帳の事実の status" in got()["10"]  # 壊れた記録でも、ほかの事実は出す
             (f / WORDING).unlink()
             (f / "社内メモ_urls.md").write_text("".join(f"https://docs.google.com/document/d/many_{i}/edit\n" for i in range(8)))
             assert "ほか 5 件" in got()["8"]
@@ -667,7 +704,11 @@ def selftest():
             assert "progress.jsonl に読めない行 5" in page()  # 時刻の読めない記録、形の違う inputs も数えない（前の 2 行と合わせて 5）
             (f / "構成案.md").write_bytes("言語: ja\n".encode("utf-16"))
             s = got()
-            assert "調べられない（UnicodeDecodeError" in s["5"] and "調べられない（UnicodeDecodeError" in s["10"] and "出典 1 件" in s["1–4"]
+            assert "構成案: 構成案.md" in s["5"] and "出典 1 件" in s["1–4"]  # UTF-8 でない構成案でも、読める字で報告を続ける
+            (f / LEDGER).write_text("{")
+            s = got()
+            assert "調べられない" in s["1–4"] and "調べられない" in s["10"] and "調べられない" not in s["7"]  # 読めない台帳は、読む手順だけ止める
+            save(led)
             os.chdir(Path(d).parent)  # ワークスペースの外から回しても、資料のフォルダのワークスペースを読む
             assert "資料: Customers/acme/deck_202611" in page()
             os.chdir(ws)

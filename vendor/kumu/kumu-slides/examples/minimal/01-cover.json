@@ -1,0 +1,3 @@
+{"apiVersion": "slides/v1", "kind": "page", "type": "cover",
+ "kicker": "社内勉強会", "title": "データ基盤の見直し", "subtitle": "取り込みから集計までを 1 つにする",
+ "speakerNotes": "今日は、今の基盤の課題と、見直したあとの流れを話す。"}

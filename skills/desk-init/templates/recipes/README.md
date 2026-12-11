@@ -33,19 +33,11 @@ per_material: true
 
 ## 点検: `recipes/<名前>/checks.py`
 
-lint が毎回、`recipes/` の下のすべての `checks.py` を読み込む。その点検が見る決まりのレシピのフォルダに置く。スライドの lint（`build_slides.py lint`・`check_slides.py check`）は `slides(p, r)` にスライドの JSON（presentations.get）を、ドキュメントの lint（`docs.py check`）は `doc(doc, r)` にドキュメントの JSON（documents.get）を渡す。持っている関数だけが呼ばれる。どちらも指摘を `r.hits["<規則の名前>"].append("<場所>: <中身>")` で足す。`HARD` に入れた名前は要修正（exit 1）、ほかは要確認。スライドの部品（`lint`）はドキュメントの lint からは読めないので、import は関数の中に書く。
+ドキュメントの lint が毎回、`recipes/` の下のすべての `checks.py` を読み込む。その点検が見る決まりのレシピのフォルダに置く。ドキュメントの lint（`docs.py check`）は `doc(doc, r)` にドキュメントの JSON（documents.get）を渡す。指摘を `r.hits["<規則の名前>"].append("<場所>: <中身>")` で足す。`HARD` に入れた名前は要修正（exit 1）、ほかは要確認。スライドはこの checks.py を読まない。スライド共通の組版は kumu の composer で扱う（kumu-slides-composers）。追加の点検は上流へ提案し、対応するまではレシピに見直す観点として残す。
 
 ```python
 # recipes/brand/checks.py
 HARD = {"社名の旧表記"}
-
-def slides(p, r):
-    import lint  # スライドの lint の部品（flatten・paras・ptext）
-    for i, s in enumerate(p.get("slides", []), 1):
-        for e, _ in lint.flatten(s.get("pageElements", [])):
-            text = "".join(lint.ptext(x) for x in lint.paras(e.get("shape", {}).get("text")))
-            if "旧社名" in text:
-                r.hits["社名の旧表記"].append(f"p{i}: 「{text[:20]}」")
 
 def doc(doc, r):
     import doc_lint  # ドキュメントの lint の部品（gdoc_paras・gdoc_text）

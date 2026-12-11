@@ -83,11 +83,11 @@ cd <ワークスペース> && claude -p 'In your system prompt there is a list "
 /desk-tools:desk-init
 ```
 
-doctor の要修正が 0 になれば使える。ワークスペースの決まり（レシピ。`recipes/<名前>/RECIPE.md` で、frontmatter に `description` のあるもの）は、hook では出さない（2026-11-04 にやめた）。資料を作るスキルの手順の中で、エージェントが `desk.py recipes` で一覧を見て、その作業に当たるものを自分で開く（`desk-feedback` の `routing.md` の「Workspace rules」）。スキルは `desk-tools:` を付けた名前で呼ぶ（`/desk-tools:build-slides` など）。
+doctor の要修正が 0 になれば使える。ワークスペースの決まり（レシピ。`recipes/<名前>/RECIPE.md` で、frontmatter に `description` のあるもの）は、hook では出さない（2026-11-04 にやめた）。資料を作るスキルの手順の中で、エージェントが `desk.py recipes` で一覧を見て、その作業に当たるものを自分で開く（`desk-feedback` の `routing.md` の「Workspace rules」）。スキルは `desk-tools:` を付けた名前で呼ぶ（`/desk-tools:kumu-slides` など）。
 
 ## 注意
 
-- **同じ名前のスキルを二重に入れない。** ワークスペースの `.agents/skills/` や `.claude/skills/` に build-slides などがあると、プラグインのスキルと両方が読み込まれる（`build-slides` と `desk-tools:build-slides`）。doctor が「スキルの重なり」として要確認に出すので、どちらかを外す。
+- **同じ名前のスキルを二重に入れない。** ワークスペースの `.agents/skills/` や `.claude/skills/` に kumu-slides などがあると、プラグインのスキルと両方が読み込まれる（`kumu-slides` と `desk-tools:kumu-slides`）。doctor が「スキルの重なり」として要確認に出すので、どちらかを外す。
 - **直したプラグインを届ける。** 手元のパスで足したなら、保存して会話を開き直すだけでよい。GitHub から入れたなら、`plugin.json` に版を書いていないので commit の SHA が版になる。push してから `claude plugin update desk-tools@desk-tools --scope project` で届け、会話を開き直す。
 - **手元で直しながら試す。** 入れずに `claude --plugin-dir ~/Projects/ai-desktools` で開いてもよい。その会話だけで効き、入れてあるものより優先される。worktree で直して検証用のワークスペースで試す手順は [development.md](development.md)。
 

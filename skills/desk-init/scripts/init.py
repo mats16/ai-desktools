@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """usage: init.py [<ワークスペース>] [--user]   （--selftest で自己確認）
-ワークスペースに、決まり（recipes/。AGENTS.md・CLAUDE.md は置かない）、設定（desk.toml）、索引（references_index.md。refs.py が台帳から作り直す）と Drive の置き場所（drive_folders.md）の雛形と、資料のフォルダを置く。
+ワークスペースに、決まり（recipes/。AGENTS.md・CLAUDE.md は置かない）、設定（desk.toml）、Drive の置き場所（drive_folders.md）の雛形と、資料のフォルダを置く。
 --user: 設定はワークスペースに置かず、個人の設定（~/.desk.toml。DESK_CONFIG があればそのパス）に置き、頭の workspace にワークスペースを書く。
 あるファイルは上書きしない（置いたもの・残したものを出す）。標準ライブラリだけ。ワークスペースを省くと、今いるフォルダ。"""
 import os, sys, tempfile, tomllib
@@ -63,7 +63,7 @@ def selftest():
         os.environ["DESK_CONFIG"] = str(conf)
         out = init(ws, user=True)  # 設定は個人の設定に置き、ワークスペースには置かない
         assert not (ws / "desk.toml").exists() and (ws / "recipes" / "README.md").is_file() and desk.locate(ws) == (conf, ws)
-        assert f"置いた: {conf}（workspace = {ws}）" in out and tomllib.loads(conf.read_text())["slides"]["default_theme"] == "navy"
+        assert f"置いた: {conf}（workspace = {ws}）" in out and "slides" not in tomllib.loads(conf.read_text())
         assert f"残した（もうある）: {conf}（workspace = {ws}）" in init(ws, user=True)  # もうあれば上書きしない
         for at, points in ((ws, ws), (Path(tmp), ws), (Path(tmp, "later"), Path(tmp, "later", "Documents"))):  # --user なしで、既定のワークスペースか、その上に desk.toml を置かない（まだないフォルダを指していても）
             conf.write_text(f'workspace = "{points}"\n')

@@ -6,7 +6,7 @@
 
 ## 中身
 
-スキルは、中身の種類で 6 つの組に分ける。ほかのスキルはスキルの名前で呼び、その中のファイルは指さない（[決めたこと](docs/decisions.md) の 2026-10-31）。どのスキルも、1 つだけ入れても動く（Unity Gateway skills のように、スキルを 1 つずつ配っても動かすため。2026-11-02）。いくつかのスキルが使うスクリプト（Google の API の `gapi.py`、ワークスペースの探し方の `desk.py` など）は、持ち主のスキルに 1 つ置き、ほかのスキルは同じ中身の写しを自分の `scripts/` に持つ（直すのは持ち主だけで、`tests/skills/check.py --sync` が写す）。道具のスキルは、何をするかの名前にする（`build-slides`・`build-docs`・`build-vids`。2026-11-02 まで `slides-build`・`docs-build`・`vids-build`、11-04 まで `google-slides`・`google-docs`・`google-vids`。pi でほかのパッケージと名前がぶつかるので改めた）。
+スキルは、中身の種類で 6 つの組に分ける。ほかのスキルはスキルの名前で呼び、その中のファイルは指さない（[決めたこと](docs/decisions.md) の 2026-10-31）。どのスキルも、1 つだけ入れても動く（Unity Gateway skills のように、スキルを 1 つずつ配っても動かすため。2026-11-02）。いくつかのスキルが使うスクリプト（Google の API の `gapi.py`、ワークスペースの探し方の `desk.py` など）は、持ち主のスキルに 1 つ置き、ほかのスキルは同じ中身の写しを自分の `scripts/` に持つ（直すのは持ち主だけで、`tests/skills/check.py --sync` が写す）。道具のスキルは、何をするかの名前にする（`kumu-slides`・`build-docs`・`build-vids`。2026-11-02 まで `slides-build`・`docs-build`・`vids-build`、11-04 まで `google-slides`・`google-docs`・`google-vids`。pi でほかのパッケージと名前がぶつかるので改めた）。
 
 | 組 | スキル | すること |
 |---|---|---|
@@ -14,7 +14,7 @@
 | 進め方 | `deck-review` | 返す前の全体のレビュー。会話を渡さない新しいサブエージェント（メインと同じモデルと effort）に頼む。`SKILL.md` はラウンドの流れと手順ごとに開くファイルの表だけで、頼み方は `ask.md`、指摘の確かめと直し方は `fix.md`、直しをサブエージェントに分けるときは `prompt_fix.md`。サブエージェントへの依頼文は形式ごと（`prompt_slides.md`・`prompt_doc.md`）と出典の照合（`prompt_sources.md`） |
 | 知見 | `deck-writing` | どの資料にも効く、中身と言葉の判断の軸と、良い資料とは何をするものかの企画書（鉄則と 6 つに聞き手の立場に合わせることを足したもの、初見の読み手が少ない手間で分かる、言い切る範囲は根拠まで、口に出して通じる言葉、聞き手に要るものだけ）。決まりが決めていないこと（何をつかませるか、どの関係を図で見せるか）を決める。資料の種類ごとの中身・見出し・1 ページの中身・言葉と「文体」・出典の書き方（`content.md`、種類ごとの `content_customer.md`・`content_internal.md`・`content_explain.md`）も持つ |
 | 知見 | `deck-design` | どの資料にも効く、見た目（意匠）の知見。デザインの専門家の考え方から出した原則（そのページで最も伝えたいことに最も合うデザインを探る、強調は相対的、同じか、はっきり違うか、効く範囲でいちばん小さい差、空きでまとめる、ひと目で要点）と、そこから出るベストプラクティス（強調の 1 点、分類と強調の色、形はページごとで枠はそろえる〔slides-visual-048・049〕、強調の手段、階層、配色、地、矢印）。指示として残すのは、測れるものは部品と lint に任せることと、何から順に従うかだけ。形式ごとの値と、和文の組み方・AI が作ったように見えるくせは `slides.md`（スライド）・`docs.md`（ドキュメント） |
-| 道具 | `build-slides` | Google Slides を、宣言的に書くページの JSON から組む（`build_slides.py`）・確かめる（`check_slides.py check`・`lint.py`）。ページの JSON は `pages.md`、図・矢印・ガント・棒グラフの書き方は `diagrams.md`、コマンドは `commands.md`、テーマは `themes.md`、画像は `images.md`、lint の読み方は `lint.md`、Slides API の落とし穴は `api.md`、pages.py と pptx の古いデッキは `legacy.md`。会社のテンプレートから AI Desk Tools のテンプレート（テーマ）を作る・既定のテーマを替える（`template.md`、3 つの場合は `template_create.md`、暗い本文は `template_dark.md`、書体は `template_fonts.md`。`template.py audit`）。使い回す画像は `assets/`、一通りの書き方を入れた JSON のページの見本は `samples/json/` |
+| 道具 | `kumu-slides`・`kumu-slides-composers` | kumu のスキルを同梱する。スライドの JSON・部品・テーマ・lint・描画・Google Slides への公開を扱う。composer の作成や共通の組版の変更は kumu-slides-composers が扱う。バイナリは含めず、初めて使うときにスキルの案内で対応するバージョンを入れる |
 | 道具 | `build-docs` | Google Docs を `build/doc.md` から組む・確かめる（`docs.py`・`doc_lint.py`・`doc_layout.py`）。lint の読み方は `lint.md`、Docs API の落とし穴は `api.md`、テーマのファイルは `themes.md`、テンプレートから書く・作るは `templates.md`。テンプレートはワークスペースのレシピのフォルダ（`recipes/<レシピ>/templates/`） |
 | 道具 | `build-vids` | ベータ版（Vids の編集の公開の API がまだないので、Vids の画面と同じ内部の呼び出しを使う。呼び出しは 1 つのファイルにまとめてあり、公開の API が出たら、そのファイルだけを差し替える）。動画は、作るとはっきり頼まれたときだけ、組んだ Google Slides から Google Vids で作る。スピーカーノートが変わったら、頼まれなくても、その資料から作った動画の変わったシーンだけを差し替える。ページを足した・消した・直したときは動画を追わせず、頼まれたら作り直す（新しい Vids に作るか、`--vids` で同じ Vids の中身を消して組み直す）（`vids.py create`・`update`・`check`・`voices`・`download`）。動画は資料そのものから作り、動画のための Slides の写しを作らない。全ページをシーンにし、各ページのスピーカーノートを Conversational voice（既定は Elio。audio tags が効く）で読ませる。指定したページだけ AI avatar（Conversational voices で話す 30 体）に読ませることもでき、ページの空いた隅に丸く置く（`vids.py layout` で置き方を決め、円を描いた一覧の画像で確かめる）。動画は Slides と同じフォルダに作る。Vids の編集には公開の API がないので、対象の Google アカウントにログイン済みの Chrome のタブの中から、Vids の画面と同じ内部の呼び出しを使う（`internal_api.md`）。動画の台本（`voice.md`）: Google Vids の AI の読み上げ（voiceover）の台本を書く。台本の置き場所は、元の Google Slides の各ページのスピーカーノート。声の長さと間も、Vids の画面でなく台本（字数・audio tags）で直す。資料はノートなしで組み、ノートは頼まれたときだけ、組んだあとに資料全体の台本としてまとめて書く。ノートのある資料も、この手順で書き直す。スライドを読み上げず動画全体の筋を通し、Vids が読む audio tags を入れる。言語によらない決まりは `voice.md`、言語に結びつく決まり（文体、字数、読み、記号、ほかのシーンの指し方、タグの置き場所）は `voice_ja.md`・`voice_en.md`（lint は `--lang`）。失敗したときの見方は `failures.md`。スライドは組み直さず、ノートだけを書き換える（`speaker_notes.py pull`・`lint`・`push`。前のノートは `build/notes_before_<日付>.json` に控える） |
 | 材料 | `customer-profile` | 顧客の profile（`Customers/<顧客>/profile.md`。事業、組織、技術の構成、エンジニアの好みと文化、いまの取り組み）をエージェントにつないだ社内の道具と公開の情報から作る・取り直す・書き足す。ユーザーが言った行は残す |
@@ -23,7 +23,7 @@
 | 指摘から育てる | `desk-dreaming` | 会話の記録と台帳から、決まりを定期的に整理する（戻し忘れた指示を提案にし、重なり・古い記述を片付け、プラグインに上げる案を出す） |
 | 指摘から育てる | `desk-kaizen` | プラグインの改善を、過去の資料で前後を比べてから Issue にする（理由・背景・検証の結果・見た目なら画像・変更案の差分）。PR は持ち主が作る |
 | 指摘から育てる | `desk-research` | 調べもの（資料を作らない「〇〇を調べて」。結果は `Research/` に残し Drive に上げる）と、資料づくりのベストプラクティスの調べ直し。調べた記録（`state.md`・`log/`）はワークスペースの `Research/deck_research/` |
-| 環境 | `desk-init` | ワークスペースを作る（desk.toml・references_index.md・drive_folders.md・recipes/ の雛形と資料のフォルダ。AGENTS.md・CLAUDE.md は置かない。どのフォルダに何を置くかも持つ。設定の desk.toml は、ワークスペースか `~/.desk.toml` に置く。あるファイルは上書きしない）。前提も確かめる（`doctor.py`: Python・uv、使っている設定とワークスペース、スキルの重なり、Google の認証、Drive のフォルダ、gh）。テーマとテンプレートは、道具のスキルの `slides_doctor.py`（`build-slides`）と `docs_doctor.py`（`build-docs`）が見る |
+| 環境 | `desk-init` | ワークスペースを作る（desk.toml・drive_folders.md・recipes/ の雛形と資料のフォルダ。AGENTS.md・CLAUDE.md は置かない。どのフォルダに何を置くかも持つ。設定の desk.toml は、ワークスペースか `~/.desk.toml` に置く。あるファイルは上書きしない）。前提も確かめる（`doctor.py`: Python・uv、使っている設定とワークスペース、スキルの重なり、Google の認証、Drive のフォルダ、gh）。テーマとテンプレートは、道具のスキルの `kumu doctor`（`kumu-slides`）と `docs_doctor.py`（`build-docs`）が見る |
 | 環境 | `desk-migrate` | 前の版で作ったワークスペースを今の版へ移す（`rules/` の移動、決まりの ID とパスの書き換え、`rules/` から `recipes/<名前>/RECIPE.md` への移し。先に `.desk/migrate/` に控えを取る）。全体に入れるときは、ワークスペースの `desk.toml` を `~/.desk.toml` に移す（`to-user`）。2026-10-31 のスキルの組み直しと、2026-11-02 のスキルの名前の替え（`google-*`）と `lib/` をやめたこと、2026-11-04 の名前の替え（`build-*`）で変わった名前とパスも、ワークスペースの文と台帳で書き換える（`google-*` は、ほかのパッケージにもある名前なので、文の中では `desk-tools:` のあとと `<… folder>` だけを替える。ほかは手で直す） |
 
 ```
@@ -103,15 +103,16 @@ pi install git:github.com/mats16/ai-desktools        # git から
 
 資料を置くフォルダ（例: `~/Documents`）。スクリプトは、今いるフォルダから上へたどって最初に見つかった `desk.toml` のフォルダをワークスペースとして扱う。見つからなければ `~/.desk.toml`（環境変数 `DESK_CONFIG` で場所を替えられる）を読み、その `workspace` をワークスペースにする。見つかった 1 つだけを読み、混ぜない（`desk-init` の `scripts/desk.py`）。`desk-init` が置くもの:
 
-- `desk.toml`（`~/.desk.toml` に置くときは、ワークスペースには置かない）: 人ごとに変わる値（資料を作る言語〔`[desk] default_language`。書かなければ `ja`〕、認証、テンプレート〔`[slides.templates]`: テーマの名前 = テンプレートの URL〕と社名、Drive の置き場所、レビューの進め方〔`[review]`: 構成を決めたあとを誰が見るか、`/deck-review` のラウンドの上限〕、返したあとにコメントを見張る期間〔`[feedback.google_comments] watch_hours`。0 か書かなければ見張らない〕）。テンプレートは `build-slides/scripts/template.py navy --from-base`（`white`・`blue` も）で作ると URL が書き込まれる。元にするテンプレートは `desk.toml` に持たず、`--from-base <元の URL>` で渡す。渡さなければ、白紙の pptx（`build-slides/assets/blank.pptx`）を Google Slides に変換して上げ、そこから作る。会社で配るテーマは全社の共有テーマのフォルダ（`[drive] shared_themes`）に置き、使う人は `build_slides.py themes` で見つけて `build_slides.py theme <url>` で写す（`build-slides/themes.md`）。
-- `themes/slides/<名前>.json`: テーマのファイル（`kind: theme`。色・書体・著作権表示・表紙と扉のパターンと、使い分けの `description`。エージェントが `build_slides.py themes` の一覧から資料ごとに選ぶ）。組み込みの navy・white・blue はプラグインの `build-slides/themes/` にあり、同じ名前のファイルを置くとそちらが勝つ。desk-init は置かない（会社のテーマを作るとき〔`build-slides` の `template.md`〕と、共有のテーマを写すときにできる）。
+- `desk.toml`（個人の設定は `~/.desk.toml`）: 資料の言語、文書の brand、Google 認証、Drive の場所、レビューとコメントを見張る期間。kumu はこのファイルを読まない。スライドには既知の社名・著作権表示・quota project を環境変数か kumu のテーマで渡す。
+
+- `themes/slides/<名前>.json`: kumu のテーマ。deck.json の `theme_file` で選ぶか、`--theme-dir` で共有する。旧テーマや Google テンプレートは `desk-migrate` の手順で移す。
 - `recipes/<名前>/RECIPE.md`: 資料を作る・材料を集めるときだけ要る、このワークスペースの決まり（レシピ）。頭の frontmatter に、いつ使うか（`description`）を書く。作るもの（`targets`）と資料の種類（`audience`）で絞り、出し方（資料ごとに選ぶ `per_material: true`、材料集めの `step: gather`、組むときの `step: build`、書かなければどの作業でも）を書く。同じフォルダに、使うテンプレート（`templates/`）と点検（`checks.py`）を置く（下の「決まりの置き場所と育て方」）。
 - `Customers/<顧客>/memory.md`: その顧客の資料への好み（どう作るか。相手が何者かは `profile.md`）（顧客の memory）。作る会話が、その顧客の資料を作り始めるときと、要約のあとに開く。
 - `Customers/<顧客>/profile.md`: その顧客の事業・組織・技術の構成・エンジニアの好み（顧客の profile。行ごとに出典と日付）。`customer-profile` が作り、顧客向けの資料の作り始めに読む。30 日より古ければ取り直す。
-- `Customers/`・`Internal/`・`Research/`、`references_index.md`・`drive_folders.md`: 資料と台帳。資料のフォルダの `references.md`（出典の台帳。出典ごとに S の ID。資料に結びつかない出典は `Research/references.md`）と構成案の「出典の表」（ページに出す事実の台帳。事実ごとに F の ID）は `deck-workflow` の `scripts/refs.py` が足し、確かめる。全体の索引 `references_index.md` は、`refs.py index` がすべての `references.md` から作り直す（手で直さない）。`drive_folders.md` は Google Drive の置き場所と上げた資料で、手で足す。`Research/deck_research/` は `desk-research` の調べ直しの記録（`state.md`・`log/`。代表の 3 枚の選び方の記録も）。
-- `.desk/`: スクリプトが書く記録。`ledger.jsonl`（決まりの台帳。修正の指示、決まりの ID ごとの出典と再発、desk-dreaming の提案・適用・却下とプラグインへの提案の Issue、判断待ちと答え、deck-review の指摘の結果。`desk-feedback` の `scripts/ledger.py` が読み書きする）、`lint_runs.jsonl`（`lint.py --stats` が読む）、`spec_raw.jsonl`（JSON のページの形の外の書き方の数。`build_slides.py stats` が読む）、`dreaming/last_run`・`dreaming/log/`・`dreaming/backup/`、`profile/`（`customer-profile` が取り直す前の顧客の profile）、`comments.json`（`deck-workflow` の `comments.py` が前に取った時刻・送った返信・見張りの起点・見張りの知らせのコメントを残す）、`crawl/<話題>/`（`desk-crawl` の読む先の台帳 `sources.json`、回の記録 `runs.jsonl`、その回の読み方 `plan.json`）。
+- `Customers/`・`Internal/`・`Research/`、`drive_folders.md`: 資料と台帳。資料のフォルダの `references.json`（kumu の `references/v1`。出典は S の ID、ページに出す事実は F の ID。資料に結びつかない出典は `Research/references.json`）は、エージェントが読みながら JSON に書き、`kumu lint references.json`（`kumu-slides`）で確かめる。前に使った出典と事実は `kumu refs-search <語> Customers Internal Research` で探す（同じ文書やファイルの出典を 1 行にまとめ、確かめた日の新しい順に出す）。`drive_folders.md` は Google Drive の置き場所と上げた資料で、手で足す。`Research/deck_research/` は `desk-research` の調べ直しの記録（`state.md`・`log/`。代表の 3 枚の選び方の記録も）。
+- `.desk/`: スクリプトが書く記録。`ledger.jsonl`（決まりの台帳。修正の指示、決まりの ID ごとの出典と再発、desk-dreaming の提案・適用・却下とプラグインへの提案の Issue、判断待ちと答え、deck-review の指摘の結果。`desk-feedback` の `scripts/ledger.py` が読み書きする）、`lint_runs.jsonl`（ドキュメントの `textlint.py --stats` が読む）、`dreaming/last_run`・`dreaming/log/`・`dreaming/backup/`、`profile/`（`customer-profile` が取り直す前の顧客の profile）、`comments.json`（`deck-workflow` の `comments.py` が前に取った時刻・送った返信・見張りの起点・見張りの知らせのコメントを残す）、`crawl/<話題>/`（`desk-crawl` の読む先の台帳 `sources.json`、回の記録 `runs.jsonl`、その回の読み方 `plan.json`）。
 
-自分だけの画像は `assets/` に置く。`slides.asset()` はここを先に探し、なければ `build-slides/assets/` を使う。
+自分だけの画像は `assets/` に置く。kumu には `--assets <ワークスペース>/assets` を渡す。文書の画像は build-docs の assets も使える。
 
 ワークスペースの直下の `AGENTS.md`・`CLAUDE.md` は、プラグインもスキルも前提にしない（[決めたこと](docs/decisions.md) の 2026-10-31）。`desk-init` は置かず、スクリプトも読まず、修正の指示も戻さない。持ち主が自分で置くのは止めない。ただ、エージェントはこれをどの会話にも、スキルより強く読み込むので、書いた決まりは、資料を作らない作業にも効く。資料を作るための決まりはレシピに書く。2026-10-31 までの `desk-init` が置いた写しは、`desk-init` の `doctor.py` が「前の雛形の AGENTS.md」として知らせ、`desk-migrate` の手順で持ち主と一緒にレシピへ移す。
 
@@ -121,16 +122,16 @@ pi install git:github.com/mats16/ai-desktools        # git から
 
 | 使うところ | 書く場所 | 既定 | 書ける書体 |
 |---|---|---|---|
-| スライドの本文 | テーマのファイル（`themes/slides/<名前>.json`）の `font`（`template.py` がマスターに書く） | Noto Sans JP | 下の「本文の書体」の 18 個（`build-slides` の `scripts/brand.py` の `JP_FONTS`）と、欧文の DM Sans（`FONT_EM`）。ほかは `build_slides.py lint` と `template.py` が止める |
+| スライドの本文 | kumu のテーマと composer | 選んだテーマによる | kumu-slides の案内と schema で確かめる |
 | スライドのコード | テーマのファイルの `mono` | Cascadia Mono | Google Fonts の等幅の書体。リガチャのある書体（`LIGATURE_MONO`）は止める |
 | ドキュメントの本文 | ドキュメントのテーマのファイル（`themes/docs/<名前>.json`）の `font` | Noto Sans JP | スライドの本文と同じ |
 | ドキュメントのコード | ドキュメントのテーマのファイルの `mono` | Cascadia Mono | スライドのコードと同じ |
 
-- **文字の幅の見込みは、測った書体のものを使う。** `build_slides.py` の `em_width` は、本文の英数字を `FONT_EM` の幅（Noto Sans JP Regular の `ASCII_EM`、DM Sans の `DM_SANS_EM`。太字はそれぞれの Bold の `ASCII_BOLD_EM`・`DM_SANS_BOLD_EM`）で、コードを `MONO_EM`（Cascadia Mono、0.586 em）で見込む。測っていない書体は Noto Sans JP の幅で見込み、折り返しの見込み（組むときの警告、`d.card` の高さ、lint の行数）がずれるので、Google が描いたページの画像で見る。
-- **Google Fonts にない名前は、API が受け付けて黙って別の書体で描く。** 書いたら見本のページ（`template.py <名前>`、ドキュメントはそのテーマの文書）を組み、画像で確かめる。
+- **スライドの折り返しは kumu が使う書体で確かめる。** 最後は手元と Google の画像を見て確かめる。
+- **Google Fonts にない名前は、API が受け付けて黙って別の書体で描く。** 書いたら見本のページ（kumu でテーマを使った見本、ドキュメントはそのテーマの文書）を組み、画像で確かめる。
 - lint の「書体が … でない」「等幅の … に和文」は、テーマの書体と比べる。
 
-**本文の書体（和文あり）:** 2026-10-07 に、テンプレートを複製した試しのデッキで同じ文を書体ごとに描き、Google Slides で描けることを確かめた。Google Docs で組んでいるのは Noto Sans JP だけで、ほかは Docs では確かめていない。印象ごとの選び方は `build-slides/template_fonts.md`。
+**本文の書体（和文あり）:** 2026-10-07 に、テンプレートを複製した試しのデッキで同じ文を書体ごとに描き、Google Slides で描けることを確かめた。Google Docs で組んでいるのは Noto Sans JP だけで、ほかは Docs では確かめていない。スライドの書体は kumu のテーマで選ぶ。
 
 | 分け | 書体 |
 |---|---|
@@ -138,7 +139,7 @@ pi install git:github.com/mats16/ai-desktools        # git から
 | 丸ゴシック | M PLUS Rounded 1c、Zen Maru Gothic、Kosugi Maru |
 | 明朝 | Noto Serif JP、BIZ UDPMincho、Shippori Mincho、Zen Old Mincho |
 | 手書き風 | Klee One |
-| 描けない（明朝と欧文のセリフ体になる。`template.py` の `NO_RENDER`） | Noto Sans CJK JP、Hiragino Sans、Yu Gothic |
+| 描けない（明朝と欧文のセリフ体になる） | Noto Sans CJK JP、Hiragino Sans、Yu Gothic |
 
 **本文の書体（欧文）:** DM Sans だけ書ける。和文の字がなく、Google Slides は和文を別のゴシックで描く（どの書体になるかは選べない）。2026-10-15 に、Google Fonts の版（可変）の英数字の幅を測り、Google Slides が字の大きさによらず opsz 14 の版で描くことを、12・18・30pt で描いた画像で確かめた。
 
@@ -165,7 +166,7 @@ pi install git:github.com/mats16/ai-desktools        # git から
 - **レシピは、作る会話が作業ごとに自分で開く。** `recipes/<名前>/RECIPE.md` の先頭に、`description`（いつ使うか。要る）、`targets`（`slides`・`docs`・`vids`）、`audience`（`顧客向け`・`社内向け`・`コミュニティ向け`）と開き方を書く。1 つの `RECIPE.md` は 3,800 字まで。`step` を書かないレシピは資料を作るどの作業でも（資料を作り始めるときに開き、ページを書くサブエージェントとレビューのサブエージェントにも渡す）、`step: gather` は材料を集めるときと調べもので、`step: build` は組む前に開く。`per_material: true` のレシピは資料ごとに選び、構成案の先頭の「使う決まり」に書いて開く。`desk.py recipes [<資料のフォルダ>]`（ワークスペースを探すスキルがみな写しを持つ）が、レシピをいつ開くものかで分けて一覧にし、資料のフォルダを渡すと、その資料の「使う決まり」と顧客の `memory.md` も出す。スクリプトを動かせない環境では、`grep` で frontmatter を読む。hook と pi の拡張では出さない（2026-11-04 にやめた。パスの文字で決めていたので、ほかのスキルのファイルやほかの顧客のパスが出力に出ただけで誤って出し、hook のない環境〔Genie Code・Genie One〕でも同じ手順で動かすため）。前のバージョンの `rules/` は読まず、`desk.py recipes` が desk-migrate で移すよう知らせる。
 - **次の一手は台帳が出す。** `ledger.py candidates` が、決まりごとの数から、下ろす（点検か作る手順へ）・書き直す・条件を足す・上げる・写しを消す・上書きを見直すを出す。境目（2 本以上の資料、2 社以上の顧客）はスクリプトが持ち、desk-dreaming は趣旨と提案の文を考える。下ろす決まりには、プラグインのスクリプトがその ID を名指ししているか（点検がまだないか、点検をすり抜けたか）も添える。`ledger.py trace` は、決まりごとに、書いた場所・名指しするスクリプト・ほかから指すファイル・決めたことの経緯・台帳の数を 1 つの表に並べる。`trace` と `candidates` は、下ろす合図の数のうち、台帳の日付で直近 14 日の分（ユーザーの指摘の件数と、レビューで直した資料の数）も出す。台帳に遅れて書いた指摘も直近に入る。
 - **当てたことは、効いた証拠ではない。** `ledger.py add`・`review` が、資料ごとに、そのときのハーネス（プラグインと `recipes/`）の指紋を残す。`ledger.py effects` が、文を変えた決まりごとに、前と後に作った資料での指摘の数を比べ、効いた・変わらない・害が出た・指摘なし（前も後も出ていない）・まだ分からない・混ざっている（同じファイルのほかの決まりも同じときに変わった）を出す。desk-dreaming は、変わらないものを点検か作る手順に下ろす案にし、害が出たものを判断待ちにする。
-- **点検もワークスペースで育てる。** `recipes/` の下のすべての `checks.py`（見る決まりのレシピのフォルダに置く）の `slides(p, r)` をスライドの lint（`build_slides.py lint`・`check_slides.py check`）が、`doc(doc, r)` をドキュメントの lint（`docs.py check`）が毎回呼ぶ。`HARD` に入れた名前は要修正。書き方は `desk-init/templates/recipes/README.md`。
+- **文書の点検はワークスペースで育てる。** recipes の checks.py の doc(doc, r) を docs.py check が読む。kumu は desk の checks.py を読まない。スライド共通の組版は kumu の composer、追加の点検は上流への提案と見直しで扱う。
 - **大元に上げる。** ほかの人にも効くものは、desk-dreaming が「プラグインに上げる」提案にし、`desk-kaizen` で出す。
   1. 元のリポジトリを `.desk/kaizen/` に clone して変更案を書く（手元に checkout や fork は要らない）。
   2. 過去の資料で確かめる。lint は前の版と変えた版をかけ比べ、見た目は正本から両方の版で仮に組み直してページの画像を並べる。決まりと手順の文（`skills/` の md）を変えたら、同じ依頼（`docs/fixtures` の試しと、過去の資料の再演）を両方の版でサブエージェントに書かせ、版を伏せたサブエージェントに成果物だけを見て選ばせる（`kaizen.py probe`。Google は使わない）。
@@ -176,7 +177,7 @@ pi install git:github.com/mats16/ai-desktools        # git から
 
 ## Google の認証
 
-API を直接呼ぶ（MCP は使わない）。トークンは `gapi.py`（`build-slides` が持ち主で、Google を呼ぶスキルはみな写しを持つ）が次の順に取る。gcloud も、ほかの Google のスキルも、動かすときには要らない。
+API を直接呼ぶ（MCP は使わない）。トークンは `gapi.py`（`build-docs` が持ち主で、Google を呼ぶスキルはみな写しを持つ）が次の順に取る。gcloud も、ほかの Google のスキルも、動かすときには要らない。
 
 1. 環境変数 `GOOGLE_OAUTH_ACCESS_TOKEN`（ほかの仕組みで取ったトークンを渡すとき）
 2. `authorized_user` の認証情報の JSON（`GOOGLE_APPLICATION_CREDENTIALS`、なければ gcloud の ADC のファイル）の refresh_token。作るのは `gcloud auth application-default login --scopes=…`（`desk-init` の `doctor.py` がコマンドを出す）
